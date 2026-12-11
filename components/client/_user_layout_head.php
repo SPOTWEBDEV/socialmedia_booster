@@ -2,8 +2,10 @@
 
 $userNavItems = [
     ['label' => 'Dashboard',   'icon' => 'bi-house',          'href' => $domain . 'user/dashboard/'],
-    ['label' => 'New Order',   'icon' => 'bi-plus-circle',    'href' => $domain . 'user/order/'],
+    ['label' => 'Boosting',     'icon' => 'bi-rocket-takeoff', 'href' => $domain . 'user/order/'],
     ['label' => 'My Orders',   'icon' => 'bi-bag',            'href' => $domain . 'user/order/my-order/'],
+    ['label' => 'Buy Accounts',    'icon' => 'bi-person-badge', 'href' => $domain . 'user/accounts/'],
+    ['label' => 'Virtual Numbers', 'icon' => 'bi-phone',        'href' => $domain . 'user/numbers/'],
     ['label' => 'Deposit',     'icon' => 'bi-wallet2',        'href' => $domain . 'user/deposit/'],
     ['label' => 'Support',     'icon' => 'bi-headset',        'href' => $domain . 'user/support/'],
     ['label' => 'Settings',    'icon' => 'bi-gear',           'href' => $domain . 'user/settings/'],

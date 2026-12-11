@@ -1,174 +1,155 @@
 <?php
-// 1. Enforce strict error reporting for development tracking
+// Boost orders API.
+//
+// What changed from the previous version:
+//  * Every action now requires a login. updateOrder / deleteOrder / fetchAllOrders are admin-only;
+//    fetchUserOrders always uses the SIGNED-IN customer (a posted userId is ignored);
+//    fetchSingleOrder is allowed for admins or the order's owner.
+//  * Lists are paged (page, per_page; default 20, max 100) and searchable (q) on the server.
+//  * Live provider status is fetched with ONE batched call per page (multiStatus) instead of one call per row.
+//  * Errors are logged, not shown, so JSON stays valid.
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', 0);
 
-// Set header to JSON immediately so any crash outputs text we can read
 header('Content-Type: application/json');
 
-// 2. Load connection dependencies using once-only safety assertions
 require_once '../connection.php';
-require_once '../controller/boosting.php'; 
+require_once '../paginate.php';
+require_once '../controller/boosting.php';
 
-// 3. Hydrate the API Object class instance with the core dynamic token
 $api = new Api($api_key);
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    die(json_encode(["success" => false, "message" => "Direct browser access denied. Send a POST request."]));
+    api_json(["success" => false, "message" => "Direct browser access denied. Send a POST request."], 405);
 }
 
-if (isset($_POST['action'])) {
-    $action = $_POST['action'];
+if (!isset($_POST['action'])) {
+    api_json(["success" => false, "message" => "No action specified in request keys."], 400);
+}
 
+$action = $_POST['action'];
+
+try {
     switch ($action) {
 
-        case 'fetchAllOrders':
-            $orders = fetchAllOrders();
-            $ordersArray = [];
-
-            if ($orders) {
-                while ($row = $orders->fetch_assoc()) {
-                    // Check if we have a valid order_id to query
-                    if (!empty($row['order_id'])) {
-                        // Pull live API status lookup object
-                        $apiStatusRaw = $api->status($row['order_id']);
-                        $apiStatus = (array)$apiStatusRaw;
-                    } else {
-                        $apiStatus = [];
-                    }
-
-                    // Map fields with strict fallbacks
-                    $row['status']          = $apiStatus['status'] ?? "Unknown";
-                    $row['charge_api']      = $apiStatus['charge'] ?? "N/A";
-                    $row['start_count_api'] = $apiStatus['start_count'] ?? "N/A";
-                    $row['remains_api']     = $apiStatus['remains'] ?? "N/A";
-                    $row['currency_api']    = $apiStatus['currency'] ?? ($row['currency'] ?? 'USD');
-
-                    $ordersArray[] = $row;
-                }
+        case 'fetchAllOrders': {
+            api_require_admin($connection);
+            [$page, $per, $off] = page_args(20, 100);
+            [$where, $types, $params] = order_filters(api_arg('q'), null);
+            $total = db_count($connection, "SELECT COUNT(*) FROM user_orders JOIN users ON users.id = user_orders.user$where", $types, $params);
+            $rows  = db_all($connection,
+                "SELECT user_orders.*, users.fullname FROM user_orders JOIN users ON users.id = user_orders.user$where ORDER BY user_orders.id DESC LIMIT ? OFFSET ?",
+                $types . 'ii', array_merge($params, [$per, $off]));
+            $out = ["success" => true, "data" => attach_live_status($api, $rows)] + page_meta($total, $page, $per);
+            if (api_arg('stats') === '1') {
+                $out['stats'] = db_one($connection, "SELECT COUNT(*) AS total, COALESCE(SUM(CAST(order_price AS DECIMAL(14,2))),0) AS revenue FROM user_orders");
             }
+            api_json($out);
+        }
 
-            echo json_encode(["success" => true, "data" => $ordersArray]);
-            break;
+        case 'fetchUserOrders': {
+            $uid = api_require_user();
+            [$page, $per, $off] = page_args(20, 100);
+            [$where, $types, $params] = order_filters(api_arg('q'), $uid);
+            $total = db_count($connection, "SELECT COUNT(*) FROM user_orders JOIN users ON users.id = user_orders.user$where", $types, $params);
+            $rows  = db_all($connection,
+                "SELECT user_orders.*, users.fullname FROM user_orders JOIN users ON users.id = user_orders.user$where ORDER BY user_orders.id DESC LIMIT ? OFFSET ?",
+                $types . 'ii', array_merge($params, [$per, $off]));
+            api_json(["success" => true, "data" => attach_live_status($api, $rows)] + page_meta($total, $page, $per));
+        }
 
-
-        case 'fetchUserOrders':
-            if (!isset($_POST['userId'])) {
-                echo json_encode(["success" => false, "message" => "Missing User ID"]);
-                exit;
+        case 'fetchSingleOrder': {
+            if (!isset($_POST['id'])) api_json(["success" => false, "message" => "Missing Order ID"], 422);
+            $order = db_one($connection, "SELECT * FROM user_orders WHERE id = ?", 'i', [(int) $_POST['id']]);
+            if ($order && !api_is_admin($connection)) {
+                if ((int) $order['user'] !== api_require_user()) api_json(["success" => false, "message" => "Not allowed."], 403);
+            } elseif (!$order && !api_is_admin($connection)) {
+                api_require_user();
             }
-            
-            $userId = $_POST['userId'];
-            $orders = fetchUserOrders($connection, $userId);
-            $ordersArray = [];
+            api_json(["success" => true, "data" => $order]);
+        }
 
-            if ($orders) {
-                while ($row = $orders->fetch_assoc()) {
-                    if (!empty($row['order_id'])) {
-                        $apiStatusRaw = $api->status($row['order_id']);
-                        $apiStatus = (array)$apiStatusRaw;
-                    } else {
-                        $apiStatus = [];
-                    }
-
-                    $row['status']          = $apiStatus['status'] ?? "Unknown";
-                    $row['charge_api']      = $apiStatus['charge'] ?? "N/A";
-                    $row['start_count_api'] = $apiStatus['start_count'] ?? "N/A";
-                    $row['remains_api']     = $apiStatus['remains'] ?? "N/A";
-                    $row['currency_api']    = $apiStatus['currency'] ?? ($row['currency'] ?? 'USD');
-
-                    $ordersArray[] = $row;
-                }
-            }
-
-            echo json_encode(["success" => true, "data" => $ordersArray]);
-            break;
-
-
-        case 'fetchSingleOrder':
-            if (!isset($_POST['id'])) {
-                echo json_encode(["success" => false, "message" => "Missing Order ID"]);
-                exit;
-            }
-            $id = $_POST['id'];
-            $order = fetchSingleOrder($connection, $id);
-            echo json_encode(["success" => true, "data" => $order]);
-            break;
-
-        case 'updateOrder':
+        case 'updateOrder': {
+            api_require_admin($connection);
             if (!isset($_POST['id'], $_POST['status'], $_POST['remains'])) {
-                echo json_encode(["success" => false, "message" => "Missing Update Parameters"]);
-                exit;
+                api_json(["success" => false, "message" => "Missing Update Parameters"], 422);
             }
-            $id = $_POST['id'];
-            $status = $_POST['status'];
-            $remains = $_POST['remains'];
-            $updated = updateOrder($connection, $id, $status, $remains);
-            echo json_encode(["success" => $updated]);
-            break;
+            api_json(["success" => updateOrder($connection, (int) $_POST['id'], (string) $_POST['status'], (int) $_POST['remains'])]);
+        }
 
-        case 'deleteOrder':
-            if (!isset($_POST['id'])) {
-                echo json_encode(["success" => false, "message" => "Missing Order ID"]);
-                exit;
-            }
-            $id = $_POST['id'];
-            $deleted = deleteOrder($connection, $id);
-            echo json_encode(["success" => $deleted]);
-            break;
+        case 'deleteOrder': {
+            api_require_admin($connection);
+            if (!isset($_POST['id'])) api_json(["success" => false, "message" => "Missing Order ID"], 422);
+            api_json(["success" => deleteOrder($connection, (int) $_POST['id'])]);
+        }
 
         default:
-            echo json_encode(["success" => false, "message" => "Invalid action: " . $action]);
+            api_json(["success" => false, "message" => "Invalid action: " . $action], 400);
+    }
+} catch (Throwable $e) {
+    error_log('orders api: ' . $e->getMessage());
+    api_json(["success" => false, "message" => "Could not load orders. Please try again."], 500);
+}
+
+
+/** WHERE clause for the order lists. $userId = null for the admin list. */
+function order_filters(string $q, ?int $userId): array
+{
+    $where = []; $types = ''; $params = [];
+    if ($userId !== null) { $where[] = 'user_orders.user = ?'; $types .= 'i'; $params[] = $userId; }
+    if ($q !== '') {
+        $like = like_arg($q);
+        $clause = 'user_orders.order_id LIKE ? OR user_orders.order_name LIKE ? OR user_orders.social_url LIKE ?';
+        $types .= 'sss'; array_push($params, $like, $like, $like);
+        if ($userId === null) { $clause .= ' OR users.fullname LIKE ?'; $types .= 's'; $params[] = $like; }
+        if (ctype_digit($q))  { $clause .= ' OR user_orders.id = ?';    $types .= 'i'; $params[] = (int) $q; }
+        $where[] = "($clause)";
+    }
+    return [$where ? ' WHERE ' . implode(' AND ', $where) : '', $types, $params];
+}
+
+/** One provider call for the whole page, then the same field mapping as before. */
+function attach_live_status(Api $api, array $rows): array
+{
+    $ids = [];
+    foreach ($rows as $r) if (!empty($r['order_id'])) $ids[] = (string) $r['order_id'];
+    $ids = array_values(array_unique($ids));
+
+    $map = [];
+    if ($ids) {
+        try {
+            $res = (array) $api->multiStatus($ids);
+            if (count($ids) === 1 && isset($res['status'])) $res = [$ids[0] => $res];   // some panels answer a single id flat
+            foreach ($res as $oid => $st) $map[(string) $oid] = (array) $st;
+        } catch (Throwable $e) {
+            error_log('multiStatus failed: ' . $e->getMessage());
+        }
     }
 
-} else {
-    echo json_encode(["success" => false, "message" => "No action specified in request keys."]);
+    foreach ($rows as &$row) {
+        $s = $map[(string) ($row['order_id'] ?? '')] ?? [];
+        if (isset($s['error'])) $s = [];
+        $row['status']          = $s['status'] ?? "Unknown";
+        $row['charge_api']      = $s['charge'] ?? "N/A";
+        $row['start_count_api'] = $s['start_count'] ?? "N/A";
+        $row['remains_api']     = $s['remains'] ?? "N/A";
+        $row['currency_api']    = $s['currency'] ?? ($row['currency'] ?? 'USD');
+    }
+    return $rows;
 }
-
-
-/* ✅ Fetch all orders (Admin) - Added LIMIT 20 to prevent script timeouts */
-function fetchAllOrders()
-{
-    global $connection;
-    $sql = "SELECT user_orders.*, users.fullname FROM user_orders, users WHERE users.id = user_orders.user ORDER BY user_orders.id DESC LIMIT 20";
-    return $connection->query($sql);
-}
-
-
-/* ✅ Fetch orders for one user - Added LIMIT 20 */
-function fetchUserOrders($connection, $userId)
-{
-    $stmt = $connection->prepare("
-        SELECT user_orders.*, users.fullname FROM user_orders, users WHERE user_orders.user = ? AND users.id = ? ORDER BY user_orders.id DESC LIMIT 20
-    ");
-
-    $stmt->bind_param("ss", $userId, $userId);
-    $stmt->execute();
-    return $stmt->get_result();
-}
-
-
-/* ✅ Fetch single order */
-function fetchSingleOrder($connection, $id)
-{
-    $stmt = $connection->prepare("SELECT * FROM user_orders WHERE id = ?");
-    $stmt->bind_param("i", $id);
-    $stmt->execute();
-    return $stmt->get_result()->fetch_assoc();
-}
-
 
 /* ✅ Update order */
 function updateOrder($connection, $id, $status, $remains)
 {
-    $stmt = $connection->prepare("
-        UPDATE user_orders SET status = ?, remains = ? WHERE id = ?
-    ");
-
-    $stmt->bind_param("sii", $status, $remains, $id);
-    return $stmt->execute();
+    try {
+        $stmt = $connection->prepare("UPDATE user_orders SET status = ?, remains = ? WHERE id = ?");
+        $stmt->bind_param("sii", $status, $remains, $id);
+        return $stmt->execute();
+    } catch (Throwable $e) {
+        error_log('updateOrder failed: ' . $e->getMessage());
+        return false;
+    }
 }
-
 
 /* ✅ Delete order (Admin only) */
 function deleteOrder($connection, $id)
@@ -177,4 +158,3 @@ function deleteOrder($connection, $id)
     $stmt->bind_param("i", $id);
     return $stmt->execute();
 }
-?>

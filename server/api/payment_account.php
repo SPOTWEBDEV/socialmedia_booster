@@ -1,14 +1,11 @@
 <?php
-require '../connection.php'; // include your database connection
+// Payment accounts for the admin Payment page. Admin only, capped at 100 rows.
+require '../connection.php';
+require '../paginate.php';
 
-$sql = "SELECT * FROM payment_account ORDER BY id DESC";
-$result = $connection->query($sql);
+api_require_admin($connection);
 
-$payment_account = [];
-
-while ($row = $result->fetch_assoc()) {
-    $payment_account[] = $row;
-}
+$payment_account = db_all($connection, "SELECT * FROM payment_account ORDER BY id DESC LIMIT 100");
 
 echo json_encode([
     "success" => true,

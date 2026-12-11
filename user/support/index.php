@@ -34,8 +34,18 @@ if (isset($_GET['sent'])) {
 
 /* ---------- Fetch this user's tickets ---------- */
 $tickets = [];
-$ticketQuery = mysqli_prepare($connection, "SELECT * FROM support_messages WHERE user = ? ORDER BY id DESC");
-mysqli_stmt_bind_param($ticketQuery, "i", $id);
+// Paged: 15 tickets per page (newest first) so this page stays fast for long-time customers
+$ticketPer   = 15;
+$ticketPage  = max(1, (int) ($_GET['page'] ?? 1));
+$ticketOff   = ($ticketPage - 1) * $ticketPer;
+$countQuery  = mysqli_prepare($connection, "SELECT COUNT(*) FROM support_messages WHERE user = ?");
+mysqli_stmt_bind_param($countQuery, "i", $id);
+mysqli_stmt_execute($countQuery);
+$ticketTotal = (int) mysqli_fetch_row(mysqli_stmt_get_result($countQuery))[0];
+$ticketPages = max(1, (int) ceil($ticketTotal / $ticketPer));
+
+$ticketQuery = mysqli_prepare($connection, "SELECT * FROM support_messages WHERE user = ? ORDER BY id DESC LIMIT ? OFFSET ?");
+mysqli_stmt_bind_param($ticketQuery, "iii", $id, $ticketPer, $ticketOff);
 mysqli_stmt_execute($ticketQuery);
 $ticketResult = mysqli_stmt_get_result($ticketQuery);
 while ($row = mysqli_fetch_assoc($ticketResult)) {
@@ -140,7 +150,7 @@ include '../../components/client/_user_layout_head.php';
       <div class="px-6 py-4 border-t border-u-line flex items-center justify-between gap-3 bg-u-surface/40">
         <span class="text-sm text-u-muted flex items-center gap-1.5">
           <i class="bi bi-ticket-perforated"></i>
-          <?php echo count($tickets); ?> ticket<?php echo count($tickets) === 1 ? '' : 's'; ?> total
+          <?php echo number_format($ticketTotal); ?> ticket<?php echo $ticketTotal === 1 ? '' : 's'; ?> total
         </span>
         <button type="submit" name="send_message"
           class="inline-flex items-center gap-2 bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-400 hover:to-indigo-500 text-white text-sm font-semibold px-5 py-2.5 rounded-xl transition shadow-sm">
@@ -193,6 +203,17 @@ include '../../components/client/_user_layout_head.php';
           </button>
         <?php endforeach; ?>
       </div>
+
+      <?php if ($ticketPages > 1): ?>
+        <div class="flex flex-wrap items-center justify-between gap-3 mt-4 text-xs text-u-muted">
+          <span>Showing <b class="text-u-text"><?php echo $ticketOff + 1; ?>–<?php echo min($ticketTotal, $ticketOff + $ticketPer); ?></b> of <b class="text-u-text"><?php echo number_format($ticketTotal); ?></b></span>
+          <span class="flex items-center gap-2">
+            <?php if ($ticketPage > 1): ?><a href="?page=<?php echo $ticketPage - 1; ?>" class="px-3 py-1.5 rounded-lg border border-u-line bg-u-card text-u-text hover:bg-u-surface transition">&larr; Newer</a><?php endif; ?>
+            <span class="font-mono text-u-text">Page <?php echo $ticketPage; ?> / <?php echo $ticketPages; ?></span>
+            <?php if ($ticketPage < $ticketPages): ?><a href="?page=<?php echo $ticketPage + 1; ?>" class="px-3 py-1.5 rounded-lg border border-u-line bg-u-card text-u-text hover:bg-u-surface transition">Older &rarr;</a><?php endif; ?>
+          </span>
+        </div>
+      <?php endif; ?>
     <?php endif; ?>
 
   </main>

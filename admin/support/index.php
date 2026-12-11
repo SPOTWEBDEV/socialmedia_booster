@@ -2,6 +2,7 @@
 include_once '../../server/connection.php';
 include_once '../../server/model.php';
 include_once '../../server/auth/admin.php';
+include_once '../../server/paginate.php';
 
 $flashError = '';
 
@@ -210,6 +211,7 @@ include '../../components/admin/_layout_head.php';
 <div id="toast" class="fixed bottom-6 right-6 z-50 hidden max-w-sm"></div>
 
 <?php include '../../components/admin/_layout_foot.php'; ?>
+<script src="<?php echo $domain; ?>assets/js/pager.js"></script>
 
 <script>
 const domain = "<?php echo $domain ?>";
@@ -221,14 +223,32 @@ const domain = "<?php echo $domain ?>";
 // i.e. guest submissions from the public landing page contact form, where
 // `user` is NULL — still show up here instead of silently disappearing.
 let tickets = <?php
-    $query = mysqli_query($connection, "
-        SELECT support_messages.*, users.fullname, users.email
-        FROM support_messages
-        LEFT JOIN users ON users.id = support_messages.user
-        ORDER BY support_messages.id DESC
-    ");
+    // Paged on the server: 25 tickets per page, with search / status / source filters applied in SQL.
+    [$page, $per, $off] = page_args(25, 100);
+    $q       = api_arg('q');
+    $fStatus = api_arg('status');
+    $fSource = api_arg('source');
+
+    $where = []; $types = ''; $params = [];
+    if ($q !== '') {
+        $like = like_arg($q);
+        $where[] = '(users.fullname LIKE ? OR users.email LIKE ? OR support_messages.message LIKE ?)';
+        $types .= 'sss'; array_push($params, $like, $like, $like);
+    }
+    if (in_array($fStatus, ['pending', 'inprogress', 'replied', 'resolved'], true)) { $where[] = 'support_messages.status = ?'; $types .= 's'; $params[] = $fStatus; }
+    if ($fSource === 'guest') $where[] = 'support_messages.user IS NULL';
+    if ($fSource === 'user')  $where[] = 'support_messages.user IS NOT NULL';
+    $w = $where ? ' WHERE ' . implode(' AND ', $where) : '';
+
+    $from  = ' FROM support_messages LEFT JOIN users ON users.id = support_messages.user';
+    $total = db_count($connection, "SELECT COUNT(*)$from$w", $types, $params);
+    $found = db_all($connection, "SELECT support_messages.*, users.fullname, users.email$from$w ORDER BY support_messages.id DESC LIMIT ? OFFSET ?",
+                    $types . 'ii', array_merge($params, [$per, $off]));
+    $pgMeta = page_meta($total, $page, $per);
+    $ticketStats = db_one($connection, "SELECT COUNT(*) AS total, COALESCE(SUM(status='pending'),0) AS pending, COALESCE(SUM(status='inprogress'),0) AS inprogress,
+                                               COALESCE(SUM(status IN ('replied','resolved')),0) AS done FROM support_messages");
     $rows = [];
-    while ($row = mysqli_fetch_assoc($query)) {
+    foreach ($found as $row) {
         $isGuest = empty($row['user']);
         $rows[] = [
             'id'        => (int) $row['id'],
@@ -243,6 +263,23 @@ let tickets = <?php
     }
     echo json_encode($rows, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
 ?>;
+const pgMeta = <?php echo json_encode($pgMeta); ?>;
+const serverStats = <?php echo json_encode($ticketStats); ?>;
+const initialFilters = <?php echo json_encode(['q' => $q, 'status' => $fStatus, 'source' => $fSource], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>;
+
+// Filters and paging are server-side, so they reload the page with the right query string.
+function goTo(over) {
+  const f = Object.assign({
+    q: document.getElementById("searchInput").value.trim(),
+    status: document.getElementById("statusFilter").value,
+    source: document.getElementById("sourceFilter").value,
+    page: 1
+  }, over || {});
+  const u = new URLSearchParams();
+  Object.entries(f).forEach(([k, v]) => { if (v !== "" && !(k === "page" && +v === 1)) u.set(k, v); });
+  window.location.search = u.toString();
+}
+const pager = Pager.create({ target: 'rowCount', mount: 'before', theme: 'dark', onChange: p => goTo({ page: p }) });
 let filteredTickets = tickets;
 
 // ===================================================
@@ -289,10 +326,10 @@ function showToast(message, type = 'success') {
 //  STATS
 // ===================================================
 function updateStats() {
-  document.getElementById("statTotal").textContent = tickets.length;
-  document.getElementById("statPending").textContent = tickets.filter(t => (t.status || '').toLowerCase() === 'pending').length;
-  document.getElementById("statProgress").textContent = tickets.filter(t => (t.status || '').toLowerCase() === 'inprogress').length;
-  document.getElementById("statDone").textContent = tickets.filter(t => ['replied', 'resolved'].includes((t.status || '').toLowerCase())).length;
+  document.getElementById("statTotal").textContent = Number(serverStats.total || 0).toLocaleString();
+  document.getElementById("statPending").textContent = Number(serverStats.pending || 0).toLocaleString();
+  document.getElementById("statProgress").textContent = Number(serverStats.inprogress || 0).toLocaleString();
+  document.getElementById("statDone").textContent = Number(serverStats.done || 0).toLocaleString();
 }
 
 // ===================================================
@@ -344,7 +381,7 @@ function renderTable() {
     tbody.appendChild(tr);
   });
 
-  document.getElementById("rowCount").textContent = `${tickets.length} ticket${tickets.length === 1 ? "" : "s"} loaded`;
+  document.getElementById("rowCount").textContent = `${tickets.length} shown on this page · ${Number(pgMeta.total).toLocaleString()} match`;
 }
 
 // ===================================================
@@ -365,9 +402,14 @@ function applyFilters() {
   renderTable();
 }
 
-document.getElementById("searchInput").addEventListener("input", applyFilters);
-document.getElementById("statusFilter").addEventListener("change", applyFilters);
-document.getElementById("sourceFilter").addEventListener("change", applyFilters);
+// Server-side filtering: reload with the new filters (search is debounced)
+document.getElementById("searchInput").value = initialFilters.q;
+document.getElementById("statusFilter").value = initialFilters.status;
+document.getElementById("sourceFilter").value = initialFilters.source;
+document.getElementById("searchInput").addEventListener("input", Pager.debounce(() => goTo({ page: 1 }), 600));
+document.getElementById("statusFilter").addEventListener("change", () => goTo({ page: 1 }));
+document.getElementById("sourceFilter").addEventListener("change", () => goTo({ page: 1 }));
+pager.update(pgMeta);
 
 // ===================================================
 //  SLIDE-OVER PANEL

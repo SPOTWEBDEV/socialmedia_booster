@@ -161,12 +161,16 @@ include '../../components/admin/_layout_head.php';
 <div id="toast" class="fixed bottom-6 right-6 z-50 hidden max-w-sm"></div>
 
 <?php include '../../components/admin/_layout_foot.php'; ?>
+<script src="<?php echo $domain; ?>assets/js/pager.js"></script>
 
 <script>
 const domain = "<?php echo $domain ?>";
 
 let deposits = [];
 let filteredDeposits = [];
+let pgTotal = 0, serverStats = {}, statsLoaded = false;
+const pg = { page: 1 };
+const pager = Pager.create({ target: 'rowCount', mount: 'before', theme: 'dark', onChange: p => { pg.page = p; loadDeposits(); } });
 let depositsLoaded = false;
 let activeDeposit = null;
 
@@ -180,6 +184,11 @@ function loadDeposits() {
 
   let formData = new FormData();
   formData.append("action", "admin");
+  formData.append("page", pg.page);
+  formData.append("per_page", 25);
+  formData.append("q", document.getElementById("searchInput").value.trim());
+  formData.append("status", document.getElementById("statusFilter").value);
+  if (!statsLoaded) formData.append("stats", 1);
 
   fetch(domain + "server/api/deposit.php", { method: "POST", body: formData })
     .then(res => res.json())
@@ -187,6 +196,9 @@ function loadDeposits() {
       if (data.success) {
         deposits = data.data;
         filteredDeposits = deposits;
+        pgTotal = data.total;
+        if (data.stats) { serverStats = data.stats; statsLoaded = true; }
+        pager.update(data);
         updateStats();
         applySort();
       }
@@ -202,10 +214,11 @@ function loadDeposits() {
 //  STATS
 // ===================================================
 function updateStats() {
-  document.getElementById("statTotal").textContent = deposits.length;
-  document.getElementById("statPending").textContent = deposits.filter(d => (d.status || '').toLowerCase() === 'pending').length;
-  document.getElementById("statApproved").textContent = deposits.filter(d => (d.status || '').toLowerCase() === 'approved').length;
-  document.getElementById("statDeclined").textContent = deposits.filter(d => (d.status || '').toLowerCase() === 'declined').length;
+  const st = serverStats || {};
+  document.getElementById("statTotal").textContent = Number(st.total || 0).toLocaleString();
+  document.getElementById("statPending").textContent = Number(st.pending || 0).toLocaleString();
+  document.getElementById("statApproved").textContent = Number(st.approved || 0).toLocaleString();
+  document.getElementById("statDeclined").textContent = Number(st.declined || 0).toLocaleString();
 }
 
 // Note: pending should read as neutral/cautionary (amber), approved as
@@ -257,7 +270,7 @@ function renderTable() {
     tr.className = "hover:bg-surface/60 transition-colors cursor-pointer";
     tr.addEventListener("click", () => openPanel(dep));
     tr.innerHTML = `
-      <td class="px-5 py-3 font-mono text-slate-500">#${index + 1}</td>
+      <td class="px-5 py-3 font-mono text-slate-500">#${dep.id}</td>
       <td class="px-3 py-3">
         <div class="text-slate-200">${escapeHtml(dep.fullname)}</div>
         <div class="text-xs text-slate-500">${escapeHtml(dep.email)}</div>
@@ -283,7 +296,7 @@ function renderTable() {
     tbody.appendChild(tr);
   });
 
-  document.getElementById("rowCount").textContent = `${deposits.length} deposit${deposits.length === 1 ? "" : "s"} loaded`;
+  document.getElementById("rowCount").textContent = `${deposits.length} shown on this page · ${pgTotal.toLocaleString()} match`;
 }
 
 // ===================================================
@@ -314,6 +327,8 @@ function applySort() {
 
 document.getElementById("searchInput").addEventListener("input", applyFilters);
 document.getElementById("statusFilter").addEventListener("change", applyFilters);
+document.getElementById("searchInput").addEventListener("input", Pager.debounce(() => { pg.page = 1; loadDeposits(); }, 350));
+document.getElementById("statusFilter").addEventListener("change", () => { pg.page = 1; loadDeposits(); });
 document.getElementById("sortSelect").addEventListener("change", applySort);
 
 // ===================================================

@@ -2,6 +2,7 @@
 include_once '../../server/connection.php';
 include_once '../../server/model.php';
 include_once '../../server/auth/admin.php';
+include_once '../../server/marketplace.php';
 
 $pageTitle    = 'Orders';
 $pageSubtitle = 'all orders placed on the platform';
@@ -11,8 +12,17 @@ include '../../components/admin/_layout_head.php';
 
   <main class="flex-1 w-full px-6 py-6">
 
+    <!-- ===== Order type tabs (Boosts / Accounts / Numbers) ===== -->
+    <div class="flex gap-2 mb-5 border-b border-line" id="orderTabs">
+      <button type="button" data-tab="boosts"   class="otab px-4 py-2.5 text-sm font-medium -mb-px border-b-2"><i class="bi bi-rocket-takeoff mr-1.5"></i>Boosts</button>
+      <button type="button" data-tab="accounts" class="otab px-4 py-2.5 text-sm font-medium -mb-px border-b-2"><i class="bi bi-person-badge mr-1.5"></i>Accounts</button>
+      <button type="button" data-tab="numbers"  class="otab px-4 py-2.5 text-sm font-medium -mb-px border-b-2"><i class="bi bi-phone mr-1.5"></i>Numbers</button>
+    </div>
+
+    <div id="tab-boosts">
+
     <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
-      <p class="text-sm text-slate-400">Every order placed by customers, newest first.</p>
+      <p class="text-sm text-slate-400">Boost, account and virtual number orders, newest first.</p>
     </div>
 
     <!-- Summary strip -->
@@ -22,11 +32,11 @@ include '../../components/admin/_layout_head.php';
         <p id="statTotal" class="font-display text-2xl font-semibold text-white">0</p>
       </div>
       <div class="bg-card border border-line rounded-2xl p-5">
-        <p class="text-xs text-slate-500 mb-1">Completed</p>
+        <p class="text-xs text-slate-500 mb-1">Completed (this page)</p>
         <p id="statCompleted" class="font-display text-2xl font-semibold text-emerald-400">0</p>
       </div>
       <div class="bg-card border border-line rounded-2xl p-5">
-        <p class="text-xs text-slate-500 mb-1">Processing / Pending</p>
+        <p class="text-xs text-slate-500 mb-1">Processing / Pending (this page)</p>
         <p id="statActive" class="font-display text-2xl font-semibold text-amber-400">0</p>
       </div>
       <div class="bg-card border border-line rounded-2xl p-5">
@@ -95,6 +105,52 @@ include '../../components/admin/_layout_head.php';
         Loading…
       </div>
     </section>
+    </div><!-- /tab-boosts -->
+
+    <!-- ===== Accounts tab ===== -->
+    <div id="tab-accounts" class="hidden">
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-4 mb-6">
+        <div class="bg-card border border-line rounded-2xl p-5"><p class="text-xs text-slate-500 mb-1">Orders</p><p id="aStatTotal" class="font-display text-2xl font-semibold text-white">0</p></div>
+        <div class="bg-card border border-line rounded-2xl p-5"><p class="text-xs text-slate-500 mb-1">Revenue</p><p id="aStatRev" class="font-display text-2xl font-semibold text-blue-400">$0.00</p></div>
+        <div class="bg-card border border-line rounded-2xl p-5"><p class="text-xs text-slate-500 mb-1">Supplier cost (est.)</p><p id="aStatCost" class="font-display text-2xl font-semibold text-slate-300">$0.00</p></div>
+        <div class="bg-card border border-line rounded-2xl p-5"><p class="text-xs text-slate-500 mb-1">Profit (est.)</p><p id="aStatProfit" class="font-display text-2xl font-semibold text-emerald-400">$0.00</p></div>
+        <div class="bg-card border border-line rounded-2xl p-5"><p class="text-xs text-slate-500 mb-1">Needs review</p><p id="aStatReview" class="font-display text-2xl font-semibold text-amber-400">0</p></div>
+      </div>
+      <section class="bg-card border border-line rounded-2xl overflow-hidden">
+        <div class="p-5 border-b border-line flex flex-wrap gap-3">
+          <input id="aSearch" type="search" placeholder="Search customer, product, order id" class="flex-1 min-w-[200px] bg-surface border border-line rounded-lg px-3 py-2 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50">
+          <select id="aStatus" class="bg-surface border border-line rounded-lg px-3 py-2 text-sm text-slate-300"><option value="">All statuses</option><option>completed</option><option>pending</option><option>review</option><option>failed</option></select>
+        </div>
+        <div class="overflow-x-auto scrollbar-thin"><table class="w-full text-sm">
+          <thead><tr class="border-b border-line text-left text-xs uppercase tracking-wider text-slate-500">
+            <th class="px-5 py-3 font-medium font-mono">#</th><th class="px-3 py-3 font-medium">Customer</th><th class="px-3 py-3 font-medium">Product</th><th class="px-3 py-3 font-medium">Qty</th>
+            <th class="px-3 py-3 font-medium">Paid / Cost</th><th class="px-3 py-3 font-medium">Status</th><th class="px-3 py-3 font-medium text-right">Action</th></tr></thead>
+          <tbody id="aBody" class="divide-y divide-line"></tbody></table></div>
+        <p id="aEmpty" class="hidden px-6 py-12 text-center text-sm text-slate-500">No account orders.</p>
+      </section>
+    </div>
+
+    <!-- ===== Numbers tab ===== -->
+    <div id="tab-numbers" class="hidden">
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
+        <div class="bg-card border border-line rounded-2xl p-5"><p class="text-xs text-slate-500 mb-1">Rentals</p><p id="nStatTotal" class="font-display text-2xl font-semibold text-white">0</p></div>
+        <div class="bg-card border border-line rounded-2xl p-5"><p class="text-xs text-slate-500 mb-1">Active now</p><p id="nStatActive" class="font-display text-2xl font-semibold text-emerald-400">0</p></div>
+        <div class="bg-card border border-line rounded-2xl p-5"><p class="text-xs text-slate-500 mb-1">Revenue</p><p id="nStatRev" class="font-display text-2xl font-semibold text-blue-400">$0.00</p></div>
+        <div class="bg-card border border-line rounded-2xl p-5"><p class="text-xs text-slate-500 mb-1">SMS received</p><p id="nStatSms" class="font-display text-2xl font-semibold text-slate-300">0</p></div>
+      </div>
+      <section class="bg-card border border-line rounded-2xl overflow-hidden">
+        <div class="p-5 border-b border-line flex flex-wrap gap-3">
+          <input id="nSearch" type="search" placeholder="Search customer or number" class="flex-1 min-w-[200px] bg-surface border border-line rounded-lg px-3 py-2 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50">
+          <select id="nStatus" class="bg-surface border border-line rounded-lg px-3 py-2 text-sm text-slate-300"><option value="">All statuses</option><option>active</option><option>expired</option><option>released</option></select>
+        </div>
+        <div class="overflow-x-auto scrollbar-thin"><table class="w-full text-sm">
+          <thead><tr class="border-b border-line text-left text-xs uppercase tracking-wider text-slate-500">
+            <th class="px-5 py-3 font-medium font-mono">#</th><th class="px-3 py-3 font-medium">Customer</th><th class="px-3 py-3 font-medium">Number</th><th class="px-3 py-3 font-medium">Paid</th>
+            <th class="px-3 py-3 font-medium">Status</th><th class="px-3 py-3 font-medium">SMS</th><th class="px-3 py-3 font-medium text-right">Action</th></tr></thead>
+          <tbody id="nBody" class="divide-y divide-line"></tbody></table></div>
+        <p id="nEmpty" class="hidden px-6 py-12 text-center text-sm text-slate-500">No number rentals.</p>
+      </section>
+    </div>
   </main>
 
   <!-- ===================== SLIDE-OVER: ORDER DETAIL ===================== -->
@@ -145,16 +201,34 @@ include '../../components/admin/_layout_head.php';
     </aside>
   </div>
 
+  <!-- ===== Slide-over for account order details ===== -->
+  <div id="p2Overlay" class="hidden fixed inset-0 z-50">
+    <div class="absolute inset-0 bg-black/60" id="p2Backdrop"></div>
+    <aside id="p2Panel" class="absolute right-0 top-0 h-full w-full sm:w-[480px] bg-card border-l border-line flex flex-col" style="transform:translateX(100%);transition:transform .25s ease-out;">
+      <div class="flex items-start justify-between gap-3 px-6 py-5 border-b border-line">
+        <div class="min-w-0"><p class="text-xs text-slate-500 font-mono mb-1" id="p2Ref">—</p><h2 class="font-display font-semibold text-white text-base truncate" id="p2Title">—</h2></div>
+        <button id="p2Close" class="w-8 h-8 rounded-lg hover:bg-surface flex items-center justify-center text-slate-400 hover:text-white"><i class="bi bi-x-lg"></i></button>
+      </div>
+      <div class="flex-1 overflow-y-auto scrollbar-thin px-6 py-5" id="p2Body"></div>
+    </aside>
+  </div>
+
 <!-- Toast -->
 <div id="toast" class="fixed bottom-6 right-6 z-50 hidden max-w-sm"></div>
 
 <?php include '../../components/admin/_layout_foot.php'; ?>
+<script src="<?php echo $domain; ?>assets/js/pager.js"></script>
+<script>window.MP = { base: "<?php echo $domain; ?>", csrf: "<?php echo csrf_token(); ?>" };</script>
+<script src="<?php echo $domain; ?>assets/js/marketplace.js"></script>
 
 <script>
 const domain = "<?php echo $domain ?>";
 
 let orders = [];
 let filteredOrders = [];
+let pgTotal = 0, serverStats = {}, statsLoaded = false;
+const pg = { page: 1 };
+const pager = Pager.create({ target: 'rowCount', mount: 'before', theme: 'dark', onChange: p => { pg.page = p; loadOrders(); } });
 let ordersLoaded = false;
 
 // ===================================================
@@ -167,6 +241,10 @@ function loadOrders() {
 
   let formData = new FormData();
   formData.append("action", "fetchAllOrders");
+  formData.append("page", pg.page);
+  formData.append("per_page", 20);
+  formData.append("q", document.getElementById("searchInput").value.trim());
+  if (!statsLoaded) formData.append("stats", 1);
 
   fetch(domain + "server/api/orders.php", { method: "POST", body: formData })
     .then(res => res.json())
@@ -174,6 +252,9 @@ function loadOrders() {
       if (data.success) {
         orders = data.data;
         filteredOrders = orders;
+        pgTotal = data.total;
+        if (data.stats) { serverStats = data.stats; statsLoaded = true; }
+        pager.update(data);
         updateStats();
         applySort();
       }
@@ -189,11 +270,13 @@ function loadOrders() {
 //  STATS
 // ===================================================
 function updateStats() {
-  document.getElementById("statTotal").textContent = orders.length;
+  // Total and revenue are counted by the server across ALL orders.
+  // Completed / active come from the provider's live status, so they describe the orders on this page.
+  const st = serverStats || {};
+  document.getElementById("statTotal").textContent = Number(st.total || 0).toLocaleString();
   document.getElementById("statCompleted").textContent = orders.filter(o => (o.status || '').toLowerCase() === 'completed').length;
   document.getElementById("statActive").textContent = orders.filter(o => ['processing', 'pending'].includes((o.status || '').toLowerCase())).length;
-  const revenue = orders.reduce((sum, o) => sum + (parseFloat(o.order_price) || 0), 0);
-  document.getElementById("statRevenue").textContent = '$' + revenue.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  document.getElementById("statRevenue").textContent = '$' + (parseFloat(st.revenue) || 0).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
 }
 
 function statusMeta(status) {
@@ -263,7 +346,7 @@ function renderTable() {
     tbody.appendChild(tr);
   });
 
-  document.getElementById("rowCount").textContent = `${orders.length} order${orders.length === 1 ? "" : "s"} loaded`;
+  document.getElementById("rowCount").textContent = `${orders.length} shown on this page · ${pgTotal.toLocaleString()} match`;
 }
 
 // ===================================================
@@ -294,6 +377,7 @@ function applySort() {
 
 document.getElementById("searchInput").addEventListener("input", applyFilters);
 document.getElementById("statusFilter").addEventListener("change", applyFilters);
+document.getElementById("searchInput").addEventListener("input", Pager.debounce(() => { pg.page = 1; loadOrders(); }, 350));
 document.getElementById("sortSelect").addEventListener("change", applySort);
 
 // ===================================================
@@ -364,5 +448,178 @@ document.getElementById("panelBackdrop").addEventListener("click", closePanel);
 loadOrders();
 </script>
 
+<script>
+// ===================================================
+//  ACCOUNTS + NUMBERS TABS (admin)
+// ===================================================
+(function () {
+  const loaded = {}; let accData = [], numData = [];
+  const cls = s => ({completed:'bg-emerald-500/15 text-emerald-400', active:'bg-emerald-500/15 text-emerald-400', pending:'bg-sky-500/15 text-sky-400',
+    review:'bg-amber-500/15 text-amber-400', failed:'bg-rose-500/15 text-rose-400', expired:'bg-slate-500/15 text-slate-400', released:'bg-slate-500/15 text-slate-400'}[s] || 'bg-slate-500/15 text-slate-400');
+  const pill = s => `<span class="inline-flex text-xs px-2 py-1 rounded-full ${cls(s)}">${esc(s)}</span>`;
+  const who = r => `<div class="text-slate-200">${esc(r.fullname || 'Deleted user')}</div><div class="text-xs text-slate-500">${esc(r.email || '')}</div>`;
+  const api = (p, body) => mpApi('admin_marketplace.php?' + p, body ? { method: 'POST', body } : {});
+
+  function showTab(t) {
+    ['boosts','accounts','numbers'].forEach(k => document.getElementById('tab-' + k).classList.toggle('hidden', k !== t));
+    document.querySelectorAll('.otab').forEach(b => {
+      const on = b.dataset.tab === t;
+      b.classList.toggle('border-blue-500', on); b.classList.toggle('text-blue-400', on);
+      b.classList.toggle('border-transparent', !on); b.classList.toggle('text-slate-400', !on);
+    });
+    if (!loaded[t]) { loaded[t] = true; if (t === 'accounts') loadAccounts(); if (t === 'numbers') loadNumbers(); }
+  }
+  document.querySelectorAll('.otab').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+
+  const ov = document.getElementById('p2Overlay'), pn = document.getElementById('p2Panel');
+  function openP2(ref, title, html) {
+    document.getElementById('p2Ref').textContent = ref; document.getElementById('p2Title').textContent = title;
+    document.getElementById('p2Body').innerHTML = html; ov.classList.remove('hidden');
+    requestAnimationFrame(() => pn.style.transform = 'translateX(0)');
+  }
+  function closeP2() { pn.style.transform = 'translateX(100%)'; setTimeout(() => ov.classList.add('hidden'), 250); }
+  document.getElementById('p2Close').onclick = closeP2; document.getElementById('p2Backdrop').onclick = closeP2;
+  const kv = (k, v) => `<div class="flex items-center justify-between gap-3 bg-surface border border-line rounded-lg px-3 py-2 mb-2"><span class="text-xs text-slate-500">${esc(k)}</span><span class="text-sm text-slate-200 font-mono truncate">${v}</span></div>`;
+
+  // ---------- accounts ----------
+  const aPg = { page: 1 }, nPg = { page: 1 }; let aStats = {}, nStats = {};
+  const aPager = Pager.create({ target: 'aEmpty', mount: 'before', theme: 'dark', onChange: p => { aPg.page = p; loadAccounts(); } });
+  const nPager = Pager.create({ target: 'nEmpty', mount: 'before', theme: 'dark', onChange: p => { nPg.page = p; loadNumbers(); } });
+  async function loadAccounts() {
+    try {
+      const q = encodeURIComponent(document.getElementById('aSearch').value.trim()), st = encodeURIComponent(document.getElementById('aStatus').value);
+      const r = await api(`action=accounts&page=${aPg.page}&per_page=25&q=${q}&status=${st}&stats=1`);
+      accData = r.data; aStats = r.stats || aStats; aPager.update(r); renderAccounts();
+    } catch (e) { mpToast(e.message, false); }
+  }
+  function renderAccounts() {
+    const rows = accData;   // already filtered and paged by the server
+    const rev = +aStats.revenue || 0, cost = +aStats.cost_usd || 0;
+    document.getElementById('aStatTotal').textContent = (+aStats.orders || 0).toLocaleString(); document.getElementById('aStatRev').textContent = usd(rev);
+    document.getElementById('aStatCost').textContent = usd(cost); document.getElementById('aStatProfit').textContent = usd(rev - cost);
+    document.getElementById('aStatReview').textContent = (+aStats.review || 0).toLocaleString();
+    document.getElementById('aEmpty').classList.toggle('hidden', rows.length > 0);
+    const body = document.getElementById('aBody'); body.innerHTML = '';
+    rows.forEach(r => {
+      const tr = document.createElement('tr'); tr.className = 'hover:bg-surface/60 cursor-pointer';
+      tr.innerHTML = `<td class="px-5 py-3 font-mono text-slate-500">#${r.id}<div class="text-[11px]">${esc(r.created_at)}</div></td><td class="px-3 py-3">${who(r)}</td>
+        <td class="px-3 py-3"><div class="flex items-center gap-2">${platformIcon(r.platform, 30)}<span class="text-slate-200">${esc(r.product_name)}</span></div></td>
+        <td class="px-3 py-3 text-slate-300">${r.quantity}</td>
+        <td class="px-3 py-3 font-mono"><div class="text-slate-200">${usd(r.price_usd)}</div><div class="text-xs text-slate-500">cost ${usd(r.cost_usd)}</div></td>
+        <td class="px-3 py-3">${pill(r.status)}</td>
+        <td class="px-3 py-3 text-right"><span class="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-line text-slate-400"><i class="bi bi-eye"></i> View</span></td>`;
+      tr.onclick = () => showAccount(r.id); body.appendChild(tr);
+    });
+  }
+  async function showAccount(id) {
+    openP2('Account order #' + id, 'Loading…', '<p class="text-sm text-slate-500">Loading…</p>');
+    try {
+      const { order: o } = await api('action=account&id=' + id);
+      let h = kv('Status', pill(o.status)) + kv('Customer', esc(o.fullname || '—')) + kv('Email', esc(o.email || '—')) + kv('Quantity', o.quantity)
+            + kv('Customer paid', usd(o.price_usd)) + kv('Supplier cost (est.)', usd(o.cost_usd)) + kv('Supplier order', esc(o.upstream_order_id || 'none')) + kv('Placed', esc(o.created_at));
+      if (o.items.length) h += '<p class="text-xs font-semibold uppercase tracking-wider text-slate-500 mt-5 mb-2">Delivered accounts (credentials hidden)</p>' +
+        o.items.map(i => `<div class="bg-surface border border-line rounded-lg px-3 py-2 mb-2 text-xs text-slate-300 break-all">${esc(i.public_data)}</div>`).join('');
+      if (['pending', 'review'].includes(o.status)) h += `<div class="flex gap-2 mt-5">
+          <button id="bSync" class="flex-1 text-sm font-semibold px-4 py-2 rounded-lg border border-line text-slate-200 hover:bg-surface">Check with supplier</button>
+          <button id="bRefund" class="flex-1 text-sm font-semibold px-4 py-2 rounded-lg bg-rose-500/15 text-rose-400 hover:bg-rose-500/25">Refund customer</button></div>
+          <p class="text-xs text-slate-500 mt-3">Review orders are ones where the supplier did not answer in time. Check the supplier dashboard first, then sync or refund.</p>`;
+      openP2('Account order #' + o.id, o.product_name, h);
+      const bs = document.getElementById('bSync'), br = document.getElementById('bRefund');
+      if (bs) bs.onclick = async () => { try { const r = await api('action=sync_account', { id }); mpToast('Supplier says: ' + r.supplier_status); loadAccounts(); showAccount(id); } catch (e) { mpToast(e.message, false); } };
+      if (br) br.onclick = async () => { if (!confirm('Refund ' + usd(o.price_usd) + ' to the customer and mark this order failed?')) return;
+        try { await api('action=refund_account', { id }); mpToast('Refunded'); loadAccounts(); closeP2(); } catch (e) { mpToast(e.message, false); } };
+    } catch (e) { openP2('Account order #' + id, 'Error', `<p class="text-sm text-rose-400">${esc(e.message)}</p>`); }
+  }
+
+  // ---------- numbers ----------
+  async function loadNumbers() {
+    try {
+      const q = encodeURIComponent(document.getElementById('nSearch').value.trim()), st = encodeURIComponent(document.getElementById('nStatus').value);
+      const r = await api(`action=numbers&page=${nPg.page}&per_page=25&q=${q}&status=${st}&stats=1`);
+      numData = r.data; nStats = r.stats || nStats; nPager.update(r); renderNumbers();
+    } catch (e) { mpToast(e.message, false); }
+  }
+  function renderNumbers() {
+    const rows = numData;   // already filtered and paged by the server
+    document.getElementById('nStatTotal').textContent = (+nStats.total || 0).toLocaleString();
+    document.getElementById('nStatActive').textContent = (+nStats.active || 0).toLocaleString();
+    document.getElementById('nStatRev').textContent = usd(+nStats.revenue || 0);
+    document.getElementById('nStatSms').textContent = (+nStats.sms || 0).toLocaleString();
+    document.getElementById('nEmpty').classList.toggle('hidden', rows.length > 0);
+    const body = document.getElementById('nBody'); body.innerHTML = '';
+    rows.forEach(r => {
+      const tr = document.createElement('tr'); tr.className = 'hover:bg-surface/60';
+      tr.innerHTML = `<td class="px-5 py-3 font-mono text-slate-500">#${r.id}<div class="text-[11px]">${esc(r.created_at)}</div></td><td class="px-3 py-3">${who(r)}</td>
+        <td class="px-3 py-3 font-mono text-slate-200">${esc(r.phone_number)}<div class="text-xs text-slate-500">${esc(r.country)}</div></td>
+        <td class="px-3 py-3 font-mono text-slate-200">${usd(r.price_usd)}</td>
+        <td class="px-3 py-3">${pill(r.status)}<div class="text-[11px] text-slate-500 font-mono mt-1">${esc(r.expires_at)}</div></td>
+        <td class="px-3 py-3 text-slate-300">${r.sms_count}<div class="text-[11px] text-slate-500">${esc(r.last_sms || '')}</div></td>
+        <td class="px-3 py-3 text-right">${r.status === 'active' ? '<button class="rel text-xs px-3 py-1.5 rounded-lg border border-line text-rose-400 hover:bg-rose-500/10">Release</button>' : ''}</td>`;
+      const b = tr.querySelector('.rel');
+      if (b) b.onclick = async () => { if (!confirm('Release ' + r.phone_number + ' now? The customer loses access and gets no refund.')) return;
+        try { await api('action=release_number', { id: r.id }); mpToast('Released'); loadNumbers(); } catch (e) { mpToast(e.message, false); } };
+      body.appendChild(tr);
+    });
+  }
+  // search/filter run on the server so they cover every page (debounced)
+  const aReload = Pager.debounce(() => { aPg.page = 1; loadAccounts(); }, 350), nReload = Pager.debounce(() => { nPg.page = 1; loadNumbers(); }, 350);
+  document.getElementById('aSearch').addEventListener('input', aReload); document.getElementById('aStatus').addEventListener('change', aReload);
+  document.getElementById('nSearch').addEventListener('input', nReload); document.getElementById('nStatus').addEventListener('change', nReload);
+
+  const want = new URLSearchParams(location.search).get('tab');
+  showTab(['accounts', 'numbers'].includes(want) ? want : 'boosts');
+})();
+</script>
+
 </body>
 </html>
+
+
+
+# File: booster/admin/payment/error_log
+
+[11-Dec-2025 19:30:22 UTC] PHP Warning:  Undefined variable $status in /home/yahhhcom/boostyard.com/server/auth/user.php on line 55
+[11-Dec-2025 19:30:26 UTC] PHP Warning:  Undefined variable $status in /home/yahhhcom/boostyard.com/server/auth/user.php on line 55
+[11-Dec-2025 19:30:44 UTC] PHP Warning:  Undefined variable $status in /home/yahhhcom/boostyard.com/server/auth/user.php on line 55
+[11-Dec-2025 20:31:45 UTC] PHP Warning:  Undefined variable $status in /home/yahhhcom/boostyard.com/server/auth/user.php on line 55
+[12-Dec-2025 07:25:23 UTC] PHP Warning:  Undefined variable $status in /home/yahhhcom/boostyard.com/server/auth/user.php on line 55
+[05-Mar-2026 13:39:55 UTC] PHP Fatal error:  Uncaught Error: Call to undefined function mysqli_connect() in /home/yahhhcom/boostyard.com/server/connection.php:51
+Stack trace:
+#0 /home/yahhhcom/boostyard.com/admin/payment/index.php(3): include_once()
+#1 {main}
+  thrown in /home/yahhhcom/boostyard.com/server/connection.php on line 51
+[05-Mar-2026 13:41:25 UTC] PHP Fatal error:  Uncaught Error: Call to undefined function mysqli_connect() in /home/yahhhcom/boostyard.com/server/connection.php:51
+Stack trace:
+#0 /home/yahhhcom/boostyard.com/admin/payment/index.php(3): include_once()
+#1 {main}
+  thrown in /home/yahhhcom/boostyard.com/server/connection.php on line 51
+[06-Mar-2026 07:46:09 UTC] PHP Fatal error:  Uncaught Error: Call to undefined function mysqli_connect() in /home/yahhhcom/boostyard.com/server/connection.php:51
+Stack trace:
+#0 /home/yahhhcom/boostyard.com/admin/payment/index.php(3): include_once()
+#1 {main}
+  thrown in /home/yahhhcom/boostyard.com/server/connection.php on line 51
+[07-Mar-2026 10:38:23 UTC] PHP Fatal error:  Uncaught Error: Call to undefined function mysqli_connect() in /home/yahhhcom/boostyard.com/server/connection.php:51
+Stack trace:
+#0 /home/yahhhcom/boostyard.com/admin/payment/index.php(3): include_once()
+#1 {main}
+  thrown in /home/yahhhcom/boostyard.com/server/connection.php on line 51
+[07-Mar-2026 12:33:23 UTC] PHP Fatal error:  Uncaught Error: Call to undefined function mysqli_connect() in /home/yahhhcom/boostyard.com/server/connection.php:51
+Stack trace:
+#0 /home/yahhhcom/boostyard.com/admin/payment/index.php(3): include_once()
+#1 {main}
+  thrown in /home/yahhhcom/boostyard.com/server/connection.php on line 51
+[07-Mar-2026 19:04:38 UTC] PHP Fatal error:  Uncaught Error: Call to undefined function mysqli_connect() in /home/yahhhcom/boostyard.com/server/connection.php:51
+Stack trace:
+#0 /home/yahhhcom/boostyard.com/admin/payment/index.php(3): include_once()
+#1 {main}
+  thrown in /home/yahhhcom/boostyard.com/server/connection.php on line 51
+[07-Mar-2026 19:04:41 UTC] PHP Fatal error:  Uncaught Error: Call to undefined function mysqli_connect() in /home/yahhhcom/boostyard.com/server/connection.php:51
+Stack trace:
+#0 /home/yahhhcom/boostyard.com/admin/payment/index.php(3): include_once()
+#1 {main}
+  thrown in /home/yahhhcom/boostyard.com/server/connection.php on line 51
+[07-Mar-2026 19:56:42 UTC] PHP Fatal error:  Uncaught Error: Call to undefined function mysqli_connect() in /home/yahhhcom/boostyard.com/server/connection.php:51
+Stack trace:
+#0 /home/yahhhcom/boostyard.com/admin/payment/index.php(3): include_once()
+#1 {main}
+  thrown in /home/yahhhcom/boostyard.com/server/connection.php on line 51

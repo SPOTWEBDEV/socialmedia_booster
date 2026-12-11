@@ -2,36 +2,14 @@
 include_once '../../server/connection.php';
 include_once '../../server/model.php';
 include_once '../../server/auth/admin.php';
+include_once '../../server/paginate.php';
+
+$pageTitle    = 'Email Campaign';
+$pageSubtitle = 'compose once · send to many';
+$activeNav    = 'Email Campaign';
+include '../../components/admin/_layout_head.php';
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title><?php echo $sitename . ' -- User Reachout'; ?></title>
-<link rel="icon" href="<?php echo $domain ?>assets/images/brand-logos/favicon.ico" type="image/x-icon">
-<script src="https://cdn.tailwindcss.com"></script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<script>
-  tailwind.config = {
-    theme: {
-      extend: {
-        fontFamily: {
-          display: ['"Space Grotesk"', 'sans-serif'],
-          body: ['Inter', 'sans-serif'],
-          mono: ['"JetBrains Mono"', 'monospace'],
-        },
-        colors: {
-          base: '#0B1120',
-          surface: '#101826',
-          card: '#141D2E',
-          line: '#1F2937',
-        }
-      }
-    }
-  }
-</script>
+
 <style>
   body { font-family: 'Inter', sans-serif; }
   .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
@@ -44,29 +22,8 @@ include_once '../../server/auth/admin.php';
   .toast-in { animation: toast-in .25s ease-out; }
   ::selection { background: #3B82F6; color: white; }
 </style>
-</head>
-<body class="bg-base text-slate-200 font-body min-h-screen">
 
-<div class="min-h-screen flex flex-col">
-
-  <!-- Top bar -->
-  <header class="border-b border-line bg-surface/80 backdrop-blur sticky top-0 z-30">
-    <div class="max-w-[1600px] mx-auto px-6 py-4 flex items-center justify-between gap-4">
-      <div class="flex items-center gap-3">
-        <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center font-display font-bold text-white text-sm">BY</div>
-        <div>
-          <h1 class="font-display font-semibold text-lg text-white leading-tight">User Reachout</h1>
-          <p class="text-xs text-slate-500 font-mono">compose once · send to many</p>
-        </div>
-      </div>
-      <a href="../" class="text-sm text-slate-400 hover:text-white transition-colors flex items-center gap-1.5">
-        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
-        Back to dashboard
-      </a>
-    </div>
-  </header>
-
-  <main class="flex-1 max-w-[1600px] w-full mx-auto px-6 py-6 grid grid-cols-1 xl:grid-cols-[1fr_440px] gap-6">
+  <main class="flex-1 max-w-[1600px] w-full mx-auto px-6 py-6 grid grid-cols-1 2xl:grid-cols-[1fr_440px] gap-6">
 
     <!-- ===================== LEFT: USER TABLE ===================== -->
     <section class="bg-card border border-line rounded-2xl overflow-hidden flex flex-col min-h-[600px]">
@@ -87,7 +44,7 @@ include_once '../../server/auth/admin.php';
         </select>
 
         <button id="selectAllVisible" class="text-sm px-3 py-2 rounded-lg border border-line text-slate-300 hover:bg-surface hover:text-white transition">
-          Select all visible
+          Select all on this page
         </button>
         <button id="clearSelection" class="text-sm px-3 py-2 rounded-lg border border-line text-slate-400 hover:bg-surface hover:text-white transition">
           Clear
@@ -210,7 +167,9 @@ include_once '../../server/auth/admin.php';
 
     </aside>
   </main>
-</div>
+
+<?php include '../../components/admin/_layout_foot.php'; ?>
+<script src="<?php echo $domain; ?>assets/js/pager.js"></script>
 
 <!-- Toast -->
 <div id="toast" class="fixed bottom-6 right-6 z-50 hidden max-w-sm"></div>
@@ -220,18 +179,29 @@ const domain = "<?php echo $domain ?>";
 
 let users = [];
 let filteredUsers = [];
-let selected = new Map(); // id -> {id, email, fullname}
+let selected = new Map(); // id -> {id, email, fullname}  (kept across pages)
+let pgTotal = 0;
+const pg = { page: 1 };
+const pager = Pager.create({ target: document.getElementById('rowCount').parentElement, mount: 'before', theme: 'dark', onChange: p => { pg.page = p; loadUsers(); } });
 
 // ===================================================
 //  FETCH USERS
 // ===================================================
 function loadUsers() {
-  fetch(domain + "server/api/users.php")
+  const fd = new FormData();
+  fd.append("page", pg.page);
+  fd.append("per_page", 50);   // batches of 50 keep sending safe and the page quick
+  fd.append("q", document.getElementById("searchInput").value.trim());
+  fd.append("status", document.getElementById("statusFilter").value);
+
+  fetch(domain + "server/api/users.php", { method: "POST", body: fd })
     .then(res => res.json())
     .then(data => {
       if (data.success) {
         users = data.data;
         filteredUsers = users;
+        pgTotal = data.total;
+        pager.update(data);
         renderTable();
       }
     })
@@ -278,7 +248,7 @@ function renderTable() {
     tbody.appendChild(tr);
   });
 
-  document.getElementById("rowCount").textContent = `${users.length} user${users.length === 1 ? "" : "s"} loaded`;
+  document.getElementById("rowCount").textContent = `${users.length} shown on this page · ${pgTotal.toLocaleString()} match`;
 
   document.querySelectorAll(".row-checkbox").forEach(cb => {
     cb.addEventListener("change", onRowCheckboxChange);
@@ -431,6 +401,8 @@ function applyFilters() {
 
 document.getElementById("searchInput").addEventListener("input", applyFilters);
 document.getElementById("statusFilter").addEventListener("change", applyFilters);
+document.getElementById("searchInput").addEventListener("input", Pager.debounce(() => { pg.page = 1; loadUsers(); }, 350));
+document.getElementById("statusFilter").addEventListener("change", () => { pg.page = 1; loadUsers(); });
 
 // ===================================================
 //  LIVE PREVIEW

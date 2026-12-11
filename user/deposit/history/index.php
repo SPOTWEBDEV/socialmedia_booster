@@ -149,12 +149,16 @@ include '../../../components/client/_user_layout_head.php';
   </div>
 
 <?php include '../../../components/client/_user_layout_foot.php'; ?>
+<script src="<?php echo $domain; ?>assets/js/pager.js"></script>
 
 <script>
 const domain = "<?php echo $domain ?>";
 
 let orders = [];
 let filteredOrders = [];
+let pgTotal = 0;
+const pg = { page: 1 };
+const pager = Pager.create({ target: 'listWrap', mount: 'after', theme: 'light', onChange: p => { pg.page = p; loadOrders(); } });
 
 const STATUS_STYLES = {
   pending:    { label: "Pending",     classes: "bg-rose-50 text-rose-600 border-rose-200" },
@@ -186,7 +190,9 @@ function methodLabel(method) {
 function loadOrders() {
   const formData = new FormData();
   formData.append("action", "user");
-  formData.append("userId", "<?php echo (int) $id; ?>");
+  formData.append("page", pg.page);
+  formData.append("per_page", 20);
+  formData.append("q", document.getElementById("searchInput").value.trim());
 
   fetch("<?php echo $domain; ?>server/api/deposit.php", {
       method: "POST",
@@ -197,6 +203,8 @@ function loadOrders() {
       if (data.success) {
         orders = data.data;
         filteredOrders = orders;
+        pgTotal = data.total;
+        pager.update(data);
         updateOrderCount();
         populateStatusCategory();
         renderTable();
@@ -208,7 +216,7 @@ function loadOrders() {
 }
 
 function updateOrderCount() {
-  document.getElementById("orderCount").textContent = orders.length;
+  document.getElementById("orderCount").textContent = pgTotal.toLocaleString();
 }
 
 function populateStatusCategory() {
@@ -304,15 +312,8 @@ document.getElementById("sortSelect").addEventListener("change", function () {
 // SEARCH (reference + method)
 // =============================
 document.getElementById("searchBtn").addEventListener("click", () => {
-  const search = document.getElementById("searchInput").value.toLowerCase();
-
-  filteredOrders = orders.filter(o =>
-    (o.reference || "").toLowerCase().includes(search) ||
-    (o.method || "").toLowerCase().includes(search) ||
-    (o.status || "").toLowerCase().includes(search)
-  );
-
-  renderTable();
+  pg.page = 1;
+  loadOrders();   // search runs on the server so it covers every page
 });
 
 document.getElementById("searchInput").addEventListener("keydown", (e) => {

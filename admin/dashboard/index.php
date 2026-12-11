@@ -5,15 +5,11 @@ include_once '../../server/auth/admin.php';   // OTP gate: runs BEFORE any API c
 include_once '../../server/controller/boosting.php';
 include_once '../../server/auth/admin/otp.php';
 
-// Third-party balance (a slow/failed API call must not break the dashboard)
-$balanceValue = '0.00';
-try {
-    $api = new Api($api_key);
-    $balance = $api->balance();
-    $balanceValue = (string) ($balance->balance ?? '0.00');
-} catch (Throwable $e) {
-    error_log('Balance API error: ' . $e->getMessage());
-}
+// Provider balances (cached 60s with short timeouts: a slow/failed API must not break the dashboard)
+include_once '../../server/provider_balances.php';
+$providerBalances = [];
+try { $providerBalances = provider_balances(new Api($api_key)); }
+catch (Throwable $e) { error_log('Provider balances error: ' . $e->getMessage()); }
 
 // COUNT(*) instead of fetching every row
 function count_rows(mysqli $db, string $sql): int
@@ -28,6 +24,16 @@ $totalSupport    = count_rows($connection, "SELECT COUNT(*) FROM support_message
 $pendingDeposit  = count_rows($connection, "SELECT COUNT(*) FROM deposits WHERE status='pending'");
 $approvedDeposit = count_rows($connection, "SELECT COUNT(*) FROM deposits WHERE status='approved'");
 $declinedDeposit = count_rows($connection, "SELECT COUNT(*) FROM deposits WHERE status='declined'");
+
+// Accounts + virtual numbers (guarded: dashboard must still load before the migration is run)
+$mkt = ['acc_orders' => 0, 'acc_revenue' => 0.0, 'acc_review' => 0, 'num_active' => 0, 'num_revenue' => 0.0];
+try {
+    $mkt['acc_orders']  = count_rows($connection, "SELECT COUNT(*) FROM account_orders WHERE status='completed'");
+    $mkt['acc_review']  = count_rows($connection, "SELECT COUNT(*) FROM account_orders WHERE status IN ('review','pending')");
+    $mkt['acc_revenue'] = (float) mysqli_fetch_row(mysqli_query($connection, "SELECT COALESCE(SUM(price_usd),0) FROM account_orders WHERE status='completed'"))[0];
+    $mkt['num_active']  = count_rows($connection, "SELECT COUNT(*) FROM virtual_numbers WHERE status='active'");
+    $mkt['num_revenue'] = (float) mysqli_fetch_row(mysqli_query($connection, "SELECT COALESCE(SUM(price_usd),0) FROM virtual_numbers"))[0];
+} catch (Throwable $e) { error_log('admin marketplace stats: ' . $e->getMessage()); }
 
 $getAmount = mysqli_query($connection, "SELECT SUM(amount) AS total FROM deposits WHERE status='approved'");
 $totalDepositAmount = $getAmount ? (mysqli_fetch_assoc($getAmount)['total'] ?? 0) : 0;
@@ -78,20 +84,30 @@ include '../../components/admin/_layout_head.php';
 
     <p class="text-sm text-slate-400 mb-6">A snapshot of your platform right now.</p>
 
+    <!-- ===================== PROVIDER BALANCES ===================== -->
+    <div class="mb-8">
+      <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">Provider balances</p>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <?php foreach ($providerBalances as $pb): ?>
+          <div class="bg-card border border-line rounded-2xl p-5 flex items-center gap-4">
+            <div class="w-11 h-11 rounded-xl bg-<?php echo $pb['color']; ?>-500/15 flex items-center justify-center shrink-0">
+              <i class="bi <?php echo $pb['icon']; ?> text-lg text-<?php echo $pb['color']; ?>-400"></i>
+            </div>
+            <div class="min-w-0">
+              <p class="text-xs text-slate-500 mb-1 truncate"><?php echo htmlspecialchars($pb['label']); ?></p>
+              <p class="font-display text-xl font-semibold <?php echo $pb['ok'] ? 'text-white' : 'text-slate-500'; ?>"><?php echo htmlspecialchars($pb['value']); ?></p>
+              <?php if (!$pb['ok']): ?><p class="text-[11px] text-amber-400/80 mt-0.5">Unavailable · check API keys</p>
+              <?php else: ?><p class="text-[11px] text-slate-600 mt-0.5"><?php echo htmlspecialchars($pb['hint']); ?></p><?php endif; ?>
+            </div>
+          </div>
+        <?php endforeach; ?>
+      </div>
+    </div>
+
     <!-- ===================== OVERVIEW ===================== -->
     <div class="mb-8">
       <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">Overview</p>
-      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-
-        <div class="bg-card border border-line rounded-2xl p-5 flex items-center gap-4">
-          <div class="w-11 h-11 rounded-xl bg-blue-500/15 flex items-center justify-center shrink-0">
-            <i class="bi bi-wallet2 text-lg text-blue-400"></i>
-          </div>
-          <div class="min-w-0">
-            <p class="text-xs text-slate-500 mb-1 truncate">Third-party balance</p>
-            <p class="font-display text-xl font-semibold text-white">$<?php echo htmlspecialchars($balanceValue); ?></p>
-          </div>
-        </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
 
         <div class="bg-card border border-line rounded-2xl p-5 flex items-center gap-4">
           <div class="w-11 h-11 rounded-xl bg-blue-500/15 flex items-center justify-center shrink-0">
@@ -171,6 +187,61 @@ include '../../components/admin/_layout_head.php';
           </div>
         </div>
 
+      </div>
+    </div>
+
+    <!-- ===================== ACCOUNTS & NUMBERS ===================== -->
+    <div class="mb-8">
+      <div class="flex items-center justify-between mb-3">
+        <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Accounts &amp; virtual numbers</p>
+        <a href="<?php echo $domain; ?>admin/order/?tab=accounts" class="text-xs text-blue-400 hover:underline">Manage</a>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
+        <div class="bg-card border border-line rounded-2xl p-5 flex items-center gap-4">
+          <div class="w-11 h-11 rounded-xl bg-violet-500/15 flex items-center justify-center shrink-0">
+            <i class="bi bi-person-badge text-lg text-violet-400"></i>
+          </div>
+          <div class="min-w-0">
+            <p class="text-xs text-slate-500 mb-1 truncate">Accounts sold</p>
+            <p class="font-display text-xl font-semibold text-white"><?php echo (int) $mkt['acc_orders']; ?></p>
+          </div>
+        </div>
+        <div class="bg-card border border-line rounded-2xl p-5 flex items-center gap-4">
+          <div class="w-11 h-11 rounded-xl bg-blue-500/15 flex items-center justify-center shrink-0">
+            <i class="bi bi-cash-coin text-lg text-blue-400"></i>
+          </div>
+          <div class="min-w-0">
+            <p class="text-xs text-slate-500 mb-1 truncate">Account revenue</p>
+            <p class="font-display text-xl font-semibold text-white">$<?php echo number_format($mkt['acc_revenue'], 2); ?></p>
+          </div>
+        </div>
+        <div class="bg-card border border-line rounded-2xl p-5 flex items-center gap-4">
+          <div class="w-11 h-11 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
+            <i class="bi bi-exclamation-triangle text-lg text-amber-400"></i>
+          </div>
+          <div class="min-w-0">
+            <p class="text-xs text-slate-500 mb-1 truncate">Orders needing review</p>
+            <p class="font-display text-xl font-semibold text-white"><?php echo (int) $mkt['acc_review']; ?></p>
+          </div>
+        </div>
+        <div class="bg-card border border-line rounded-2xl p-5 flex items-center gap-4">
+          <div class="w-11 h-11 rounded-xl bg-emerald-500/15 flex items-center justify-center shrink-0">
+            <i class="bi bi-phone text-lg text-emerald-400"></i>
+          </div>
+          <div class="min-w-0">
+            <p class="text-xs text-slate-500 mb-1 truncate">Active numbers</p>
+            <p class="font-display text-xl font-semibold text-white"><?php echo (int) $mkt['num_active']; ?></p>
+          </div>
+        </div>
+        <div class="bg-card border border-line rounded-2xl p-5 flex items-center gap-4">
+          <div class="w-11 h-11 rounded-xl bg-sky-500/15 flex items-center justify-center shrink-0">
+            <i class="bi bi-cash-stack text-lg text-sky-400"></i>
+          </div>
+          <div class="min-w-0">
+            <p class="text-xs text-slate-500 mb-1 truncate">Number revenue</p>
+            <p class="font-display text-xl font-semibold text-white">$<?php echo number_format($mkt['num_revenue'], 2); ?></p>
+          </div>
+        </div>
       </div>
     </div>
 

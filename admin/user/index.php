@@ -177,24 +177,38 @@ include '../../components/admin/_layout_head.php';
 <div id="toast" class="fixed bottom-6 right-6 z-50 hidden max-w-sm"></div>
 
 <?php include '../../components/admin/_layout_foot.php'; ?>
+<script src="<?php echo $domain; ?>assets/js/pager.js"></script>
 
 <script>
 const domain = "<?php echo $domain ?>";
 
 let users = [];
 let filteredUsers = [];
+let pgTotal = 0, serverStats = {}, statsLoaded = false;
+const pg = { page: 1 };
+const pager = Pager.create({ target: 'rowCount', mount: 'before', theme: 'dark', onChange: p => { pg.page = p; loadUsers(); } });
 let activeUserId = null;
 
 // ===================================================
 //  FETCH USERS
 // ===================================================
 function loadUsers() {
-  fetch(domain + "server/api/users.php")
+  const fd = new FormData();
+  fd.append("page", pg.page);
+  fd.append("per_page", 25);
+  fd.append("q", document.getElementById("searchInput").value.trim());
+  fd.append("status", document.getElementById("statusFilter").value);
+  if (!statsLoaded) fd.append("stats", 1);
+
+  fetch(domain + "server/api/users.php", { method: "POST", body: fd })
     .then(res => res.json())
     .then(data => {
       if (data.success) {
         users = data.data;
         filteredUsers = users;
+        pgTotal = data.total;
+        if (data.stats) { serverStats = data.stats; statsLoaded = true; }
+        pager.update(data);
         updateStats();
         renderTable();
       }
@@ -206,11 +220,11 @@ function loadUsers() {
 //  STATS
 // ===================================================
 function updateStats() {
-  document.getElementById("statTotal").textContent = users.length;
-  document.getElementById("statActive").textContent = users.filter(u => (u.status || '').toLowerCase() === 'active').length;
-  document.getElementById("statSuspended").textContent = users.filter(u => (u.status || '').toLowerCase() === 'suspended').length;
-  const totalBalance = users.reduce((sum, u) => sum + (parseFloat(u.balance) || 0), 0);
-  document.getElementById("statBalance").textContent = '$' + totalBalance.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  const st = serverStats || {};
+  document.getElementById("statTotal").textContent = Number(st.total || 0).toLocaleString();
+  document.getElementById("statActive").textContent = Number(st.active || 0).toLocaleString();
+  document.getElementById("statSuspended").textContent = Number(st.suspended || 0).toLocaleString();
+  document.getElementById("statBalance").textContent = '$' + (parseFloat(st.balance) || 0).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
 }
 
 function statusMeta(status) {
@@ -278,7 +292,7 @@ function renderTable() {
     tbody.appendChild(tr);
   });
 
-  document.getElementById("rowCount").textContent = `${users.length} user${users.length === 1 ? "" : "s"} loaded`;
+  document.getElementById("rowCount").textContent = `${users.length} shown on this page · ${pgTotal.toLocaleString()} match`;
 }
 
 // ===================================================
@@ -309,6 +323,9 @@ function applySort() {
 
 document.getElementById("searchInput").addEventListener("input", applyFilters);
 document.getElementById("statusFilter").addEventListener("change", applyFilters);
+// Server-side search/filter so results span every page (debounced to avoid a request per keystroke)
+document.getElementById("searchInput").addEventListener("input", Pager.debounce(() => { pg.page = 1; loadUsers(); }, 350));
+document.getElementById("statusFilter").addEventListener("change", () => { pg.page = 1; loadUsers(); });
 document.getElementById("sortSelect").addEventListener("change", applySort);
 
 // ===================================================

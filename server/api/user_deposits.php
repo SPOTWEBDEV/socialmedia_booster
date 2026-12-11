@@ -1,7 +1,7 @@
 <?php
 /**
  * user_deposits.php
- * Returns a single user's deposit history as JSON.
+ * Returns one user's most recent deposits (max 50) for the admin user panel. Admin only.
  *
  * Expects POST: user_id
  * Returns JSON: { success: bool, data: [...] }
@@ -21,7 +21,7 @@ if (!ctype_digit((string) $userId)) {
 
 $userId = (int) $userId;
 
-$stmt = mysqli_prepare($connection, "SELECT id, reference, method, amount, status, created_at FROM deposits WHERE user = ? ORDER BY created_at DESC");
+$stmt = mysqli_prepare($connection, "SELECT id, reference, method, amount, status, created_at FROM deposits WHERE user = ? ORDER BY created_at DESC LIMIT 50");
 mysqli_stmt_bind_param($stmt, "i", $userId);
 mysqli_stmt_execute($stmt);
 $result = mysqli_stmt_get_result($stmt);

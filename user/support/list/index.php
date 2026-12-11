@@ -387,7 +387,7 @@ include_once '../../../server/auth/user.php';
 
                                                 <tbody>
                                                     <?php
-                                                    $query = mysqli_query($connection, "SELECT * FROM support_messages WHERE user = $id ORDER BY id DESC");
+                                                    $query = mysqli_query($connection, "SELECT * FROM support_messages WHERE user = " . (int) $id . " ORDER BY id DESC LIMIT 100");
                                                     while ($row = mysqli_fetch_assoc($query)) {
                                                         $id = $row['id'];
                                                         $message = htmlspecialchars($row['message']); // safe
