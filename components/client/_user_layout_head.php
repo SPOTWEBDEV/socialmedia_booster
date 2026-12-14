@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../../server/currency.php';
 
 $userNavItems = [
     ['label' => 'Dashboard',   'icon' => 'bi-house',          'href' => $domain . 'user/dashboard/'],
@@ -55,6 +56,18 @@ $userNavItems = [
   @keyframes slide-over-in { from { transform: translateX(100%); } to { transform: translateX(0); } }
   ::selection { background: #3B82F6; color: white; }
 </style>
+<script>
+  // Display currency for this customer. Money is stored in USD; money(usd) formats it as NGN or USD per their setting.
+  window.CUR = <?php echo json_encode(currency_context()); ?>;
+  window.money = function (usd) {
+    usd = Number(usd) || 0;
+    if (CUR.code === 'NGN') {
+      var n = usd * CUR.rate, dp = Math.abs(n) < 100 ? 2 : 0;
+      return '\u20A6' + n.toLocaleString('en-NG', { minimumFractionDigits: dp, maximumFractionDigits: dp });
+    }
+    return '$' + usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: (Math.abs(usd) < 1 && usd !== 0) ? 4 : 2 });
+  };
+</script>
 </head>
 <body class="bg-u-bg text-u-text font-body min-h-screen">
 

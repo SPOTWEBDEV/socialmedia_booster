@@ -2,7 +2,7 @@
 // Wallet balances at the three upstream providers, for the admin dashboard.
 // Each lookup is cached for 60 seconds and has a short timeout, so a slow provider can never slow the dashboard down.
 require_once __DIR__ . '/sujan.php';
-require_once __DIR__ . '/twilio.php';
+require_once __DIR__ . '/smsman.php';
 
 function _bal_cached(string $key, callable $fetch, int $ttl = 60): array {
     $file = sys_get_temp_dir() . '/by_bal_' . md5($key . ($_ENV['APP_URL'] ?? '')) . '.json';
@@ -32,13 +32,12 @@ function provider_balances($boostApi): array {
         if ($amt === null) throw new RuntimeException('Unrecognised /balance response');
         return ['amount' => (float) $amt, 'currency' => (string) ($d['currency'] ?? 'NGN')];
     });
-    $phone = ($_ENV['TWILIO_ACCOUNT_SID'] ?? '') === '' ? ['ok' => false] : _bal_cached('twilio', function () {
-        $b = (new TwilioClient())->balance();
-        return ['amount' => $b['balance'], 'currency' => $b['currency']];
+    $phone = !SmsManClient::configured() ? ['ok' => false] : _bal_cached('smsman', function () {
+        return ['amount' => (new SmsManClient())->balance(), 'currency' => 'USD'];   // SMS-Man reports balance in USD
     });
     return [
-        ['label' => 'Boosting balance',        'value' => _bal_fmt($boost), 'ok' => $boost['ok'], 'icon' => 'bi-rocket-takeoff', 'color' => 'blue',   'hint' => 'Boosting provider'],
-        ['label' => 'Social accounts balance', 'value' => _bal_fmt($acct),  'ok' => $acct['ok'],  'icon' => 'bi-person-badge',   'color' => 'violet', 'hint' => 'Accounts supplier'],
-        ['label' => 'Virtual numbers balance', 'value' => _bal_fmt($phone), 'ok' => $phone['ok'], 'icon' => 'bi-phone',          'color' => 'emerald','hint' => 'Twilio'],
+        ['label' => 'Boosting balance',        'value' => _bal_fmt($boost), 'ok' => $boost['ok'], 'icon' => 'bi-rocket-takeoff', 'color' => 'blue',    'hint' => 'Boosting provider'],
+        ['label' => 'Social accounts balance', 'value' => _bal_fmt($acct),  'ok' => $acct['ok'],  'icon' => 'bi-person-badge',   'color' => 'violet',  'hint' => 'Accounts supplier'],
+        ['label' => 'Virtual numbers balance', 'value' => _bal_fmt($phone), 'ok' => $phone['ok'], 'icon' => 'bi-phone',          'color' => 'emerald', 'hint' => 'SMS-Man'],
     ];
 }

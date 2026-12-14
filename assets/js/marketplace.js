@@ -30,4 +30,4 @@ function mpToast(msg, ok = true) {
   t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 4500);
 }
 function mpCopy(text) { navigator.clipboard.writeText(text).then(() => mpToast('Copied')); }
-const usd = n => '$' + Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const usd = n => (typeof window.money === 'function') ? window.money(n) : '$' + Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });

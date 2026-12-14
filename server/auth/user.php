@@ -21,6 +21,7 @@ if (isset($_SESSION['user_id']) && $_SESSION['user_id'] != "") {
             $status           = sanitize($row['status']);
             $status_message   = sanitize($row['status_message'], '');
             $balance = $row['balance'];
+            $display_currency = (($row['display_currency'] ?? 'NGN') === 'USD') ? 'USD' : 'NGN';   // column added by 006_currency.sql
         }
     } else {
         echo "<script>window.open('$url', '_self');</script>";

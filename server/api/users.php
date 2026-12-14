@@ -1,4 +1,5 @@
 <?php
+ini_set('display_errors', '0');   // keep PHP warnings out of the JSON
 // Paged user list for the admin Users and Email Campaign pages.
 // POST/GET: page, per_page (max 100), q, status, stats=1 (include totals)
 // Security: admin only, and only the columns the pages need (never password / otp).

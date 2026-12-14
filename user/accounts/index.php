@@ -68,7 +68,8 @@ let products = [], current = null, mode = 'pick', unit = 0, picked = new Set();
 async function load() {
   try {
     const r = await mpApi('accounts.php?action=products');
-    products = r.data; document.getElementById('walletBal').textContent = usd(r.balance);
+    products = r.data.filter(p => p.stock > 0);   // sold-out accounts are never shown
+    document.getElementById('walletBal').textContent = usd(r.balance);
     const sel = document.getElementById('platformFilter');
     [...new Set(products.map(p => p.platform).filter(Boolean))].sort().forEach(p => sel.add(new Option(p, p)));
     render();
@@ -78,7 +79,7 @@ function showEmpty(m) { const el = document.getElementById('empty'); el.textCont
 function render() {
   const q = document.getElementById('searchInput').value.toLowerCase(), pf = document.getElementById('platformFilter').value;
   const list = products.filter(p => (!pf || p.platform === pf) && p.name.toLowerCase().includes(q));
-  if (!list.length) return showEmpty('No accounts match your search.');
+  if (!list.length) return showEmpty(products.length ? 'No accounts match your search.' : 'No accounts are in stock right now. Please check back soon.');
   document.getElementById('empty').classList.add('hidden');
   const grid = document.getElementById('grid'); grid.innerHTML = '';
   list.forEach(p => {
@@ -89,9 +90,9 @@ function render() {
         <div class="min-w-0"><p class="text-sm font-semibold text-u-text truncate">${esc(p.name)}</p><p class="text-xs text-u-muted">${esc(p.platform || 'Account')}</p></div></div>
       <div class="px-5 py-4 flex items-end justify-between flex-1">
         <div><p class="text-xs text-u-muted">Each</p><p class="font-display text-xl font-bold text-u-text">${usd(p.price_usd)}</p></div>
-        <span class="text-xs font-semibold px-2.5 py-1 rounded-full border ${p.stock > 0 ? 'bg-emerald-50 text-emerald-600 border-emerald-200' : 'bg-slate-100 text-slate-500 border-slate-200'}">${p.stock > 0 ? p.stock + ' in stock' : 'Sold out'}</span></div>
+        <span class="text-xs font-semibold px-2.5 py-1 rounded-full border bg-emerald-50 text-emerald-600 border-emerald-200">${p.stock} in stock</span></div>
       <div class="px-5 py-3 border-t border-u-line bg-u-surface/40">
-        <button ${p.stock < 1 ? 'disabled' : ''} class="open w-full text-sm font-semibold px-4 py-2 rounded-xl border border-u-line text-u-text hover:bg-u-surface disabled:opacity-50 transition">View &amp; buy</button></div>`;
+        <button class="open w-full text-sm font-semibold px-4 py-2 rounded-xl border border-u-line text-u-text hover:bg-u-surface disabled:opacity-50 transition">View &amp; buy</button></div>`;
     el.querySelector('.open').onclick = () => openModal(p);
     grid.appendChild(el);
   });
@@ -102,9 +103,13 @@ async function openModal(p) {
   document.getElementById('mName').textContent = p.name; document.getElementById('mMeta').textContent = p.platform;
   document.getElementById('modal').classList.remove('hidden');
   const pane = document.getElementById('panePick'); pane.innerHTML = '<p class="text-sm text-u-muted">Loading stock…</p>';
+  let startMode = 'pick';
   try {
     const r = await mpApi('accounts.php?action=stock&product_id=' + p.id); unit = r.unit_usd;
-    pane.innerHTML = r.options.length ? '' : '<p class="text-sm text-u-muted">No previews available. Use “Any, by quantity”.</p>';
+    const maxQty = Math.max(1, Math.min(10, r.available || 10));
+    const q = document.getElementById('qty'); q.max = maxQty; if (+q.value > maxQty) q.value = maxQty;
+    startMode = r.options.length ? 'pick' : 'qty';
+    pane.innerHTML = r.options.length ? '' : `<p class="text-sm text-u-muted">${esc(r.note || 'No previews available for this product.')} Use “Any, by quantity”.</p>`;
     r.options.forEach(o => {
       const pv = o.preview || {}, row = document.createElement('label');
       row.className = 'flex items-start gap-3 p-3 border border-u-line rounded-xl cursor-pointer hover:bg-u-surface/60';
@@ -115,7 +120,7 @@ async function openModal(p) {
       pane.appendChild(row);
     });
   } catch (e) { pane.innerHTML = `<p class="text-sm text-rose-600">${esc(e.message)}</p>`; }
-  setMode('pick');
+  setMode(startMode);
 }
 function setMode(m) {
   mode = m;

@@ -58,8 +58,14 @@ if (isset($_POST['deposit'])) {
     $reference = uniqid("dep_"); // unique transaction reference
 
     $amount           = (float) $_POST['amount'];
-    $amount_in_naira  = $amount * $usd_to_naria_rate;
-    $amount_in_dollar = $amount;
+    // The form tells us which currency the amount was typed in (matches the customer's display currency).
+    if (($_POST['amount_currency'] ?? 'USD') === 'NGN') {
+        $amount_in_naira  = $amount;
+        $amount_in_dollar = $usd_to_naria_rate > 0 ? round($amount / $usd_to_naria_rate, 4) : 0;
+    } else {
+        $amount_in_naira  = $amount * $usd_to_naria_rate;
+        $amount_in_dollar = $amount;
+    }
 
     $stmt = $connection->prepare("
         INSERT INTO deposits (user, method, amount, amount_in_dollar, reference, status)
@@ -221,9 +227,10 @@ include '../../components/client/_user_layout_head.php';
         <div class="px-6 py-5 space-y-5">
 
           <div>
-            <label class="text-xs font-semibold text-u-muted uppercase tracking-wider mb-2 block">Amount in USD ($)</label>
-            <input type="number" name="amount" id="amountUSD" min="0" step="0.01" required
-              placeholder="0.00"
+            <label class="text-xs font-semibold text-u-muted uppercase tracking-wider mb-2 block"><?php echo currency_code() === 'NGN' ? 'Amount in NGN (₦)' : 'Amount in USD ($)'; ?></label>
+            <input type="hidden" name="amount_currency" value="<?php echo currency_code(); ?>">
+            <input type="number" name="amount" id="amountUSD" min="0" step="<?php echo currency_code() === 'NGN' ? '1' : '0.01'; ?>" required
+              placeholder="<?php echo currency_code() === 'NGN' ? '0' : '0.00'; ?>"
               class="w-full border border-u-line rounded-xl px-4 py-3 text-sm text-u-text placeholder-u-muted/60 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400 transition bg-u-bg">
             <p class="text-xs text-u-muted mt-1.5">
               You will pay: <strong id="amountNGN" class="text-u-text font-mono">₦0.00</strong>
@@ -289,10 +296,13 @@ include '../../components/client/_user_layout_head.php';
           <div>
             <p class="text-xs font-semibold uppercase tracking-wider text-u-muted mb-1">Amount to pay</p>
             <p class="text-lg font-bold text-u-text">
-              $<?php echo number_format((float) $deposit['amount_in_dollar'], 2); ?>
-              <span class="text-u-muted font-normal text-sm">
-                (₦<?php echo number_format((float) $deposit['amount'], 2); ?>)
-              </span>
+              <?php if (currency_code() === 'NGN'): ?>
+                ₦<?php echo number_format((float) $deposit['amount'], 2); ?>
+                <span class="text-u-muted font-normal text-sm">($<?php echo number_format((float) $deposit['amount_in_dollar'], 2); ?>)</span>
+              <?php else: ?>
+                $<?php echo number_format((float) $deposit['amount_in_dollar'], 2); ?>
+                <span class="text-u-muted font-normal text-sm">(₦<?php echo number_format((float) $deposit['amount'], 2); ?>)</span>
+              <?php endif; ?>
             </p>
           </div>
           <div id="countdown"
@@ -394,8 +404,8 @@ const nairaDisplay = document.getElementById("amountNGN");
 
 if (amountInput && nairaDisplay) {
   amountInput.addEventListener("input", function () {
-    const usdAmount = parseFloat(this.value) || 0;
-    const nairaAmount = usdAmount * usdToNairaRate;
+    const typed = parseFloat(this.value) || 0;
+    const nairaAmount = (window.CUR && CUR.code === 'NGN') ? typed : typed * usdToNairaRate;
 
     nairaDisplay.textContent = "₦" + nairaAmount.toLocaleString("en-NG", {
       minimumFractionDigits: 2,

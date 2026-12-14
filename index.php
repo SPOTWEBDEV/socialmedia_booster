@@ -46,11 +46,6 @@ if (isset($_POST['send_contact'])) {
     }
 }
 
-// Landing-page data pulled from .env so the page never advertises numbers you have not configured.
-$numPrice     = (isset($_ENV['NUMBER_PRICE_USD']) && is_numeric($_ENV['NUMBER_PRICE_USD'])) ? number_format((float) $_ENV['NUMBER_PRICE_USD'], 2) : null;
-$numHours     = max(1, (int) ($_ENV['NUMBER_RENTAL_HOURS'] ?? 24));
-$numCountries = array_values(array_filter(array_map('trim', explode(',', strtoupper($_ENV['NUMBER_COUNTRIES'] ?? 'US,CA,GB')))));
-$countryNames = ['US' => 'United States', 'CA' => 'Canada', 'GB' => 'United Kingdom', 'NG' => 'Nigeria', 'DE' => 'Germany', 'FR' => 'France', 'AU' => 'Australia'];
 $siteName     = htmlspecialchars($sitename ?? 'Boost Yard');
 ?>
 <!DOCTYPE html>
@@ -250,7 +245,7 @@ $siteName     = htmlspecialchars($sitename ?? 'Boost Yard');
       $products = [
         ['bi-rocket-takeoff', 'blue',   'Social boosting',   'Followers, likes, views and engagement for the major platforms.', ['Instagram, TikTok, YouTube, Facebook and X', 'Place an order with just your link', 'Track every order from your dashboard'], 'Start boosting', false],
         ['bi-person-badge',   'violet', 'Ready-made accounts', 'Browse accounts in stock and see the location and year before you buy.', ['Pick specific accounts or buy by quantity', 'Login details delivered to your dashboard', 'Find your platform fast by its logo'], 'Browse accounts', true],
-        ['bi-phone',          'teal',   'Virtual numbers', 'Rent a temporary number and watch SMS codes arrive in real time.', ['Choose your country and number type', 'Codes highlighted with one-tap copy', 'Active for ' . $numHours . ' hours' . ($numPrice ? ', from $' . $numPrice : '')], 'Rent a number', true],
+        ['bi-phone',          'teal',   'Virtual numbers', 'Get a temporary number for one verification and watch the SMS code arrive in real time.', ['Pick a country and the service you need', 'Code appears live in your dashboard', 'No code? Cancel and get your money back'], 'Get a number', true],
       ];
       foreach ($products as $i => $p): ?>
         <div class="reveal group relative bg-white border border-u-line rounded-3xl p-7 shadow-sm hover:shadow-xl hover:-translate-y-1 transition duration-300 flex flex-col" style="transition-delay: <?php echo $i * 80; ?>ms">
@@ -344,7 +339,7 @@ $siteName     = htmlspecialchars($sitename ?? 'Boost Yard');
       <div class="reveal order-2 lg:order-1">
         <div class="bg-white border border-u-line rounded-3xl shadow-xl p-6 max-w-md mx-auto lg:mx-0">
           <div class="flex items-center justify-between mb-5">
-            <div><p class="text-xs text-u-muted">Your number</p><p class="font-mono font-semibold text-lg">+1 415 555 0142</p></div>
+            <div><p class="text-xs text-u-muted">Your number for WhatsApp</p><p class="font-mono font-semibold text-lg">+1 415 555 0142</p></div>
             <span class="flex items-center gap-1.5 text-xs font-medium text-emerald-600 bg-emerald-50 border border-emerald-200 rounded-full px-3 py-1"><span class="live-dot w-2 h-2 rounded-full bg-emerald-500"></span>Waiting for SMS</span>
           </div>
           <div class="space-y-3">
@@ -365,27 +360,25 @@ $siteName     = htmlspecialchars($sitename ?? 'Boost Yard');
         <p class="text-xs font-semibold uppercase tracking-wider text-teal-600 mb-2">Virtual numbers</p>
         <h2 class="font-display text-2xl sm:text-4xl font-bold mb-4">Receive SMS codes without using your own SIM</h2>
         <p class="text-u-muted text-sm sm:text-base leading-relaxed mb-6">
-          Rent a temporary number, use it where a text code is needed, and read the message right in your dashboard. The code is picked out for you, so you can copy it in one tap.
+          Choose a country and the service you are verifying, get a temporary number, and read the code right in your dashboard. You only pay for the number you request, and if no code arrives you are refunded.
         </p>
 
         <div class="flex flex-wrap gap-2 mb-6">
-          <?php foreach ($numCountries as $cc): ?>
-            <span class="inline-flex items-center gap-2 text-xs font-medium bg-white border border-u-line rounded-full px-3 py-1.5"><i class="bi bi-geo-alt text-teal-600"></i><?php echo htmlspecialchars($countryNames[$cc] ?? $cc); ?></span>
-          <?php endforeach; ?>
-          <span class="inline-flex items-center gap-2 text-xs font-medium bg-white border border-u-line rounded-full px-3 py-1.5"><i class="bi bi-clock text-teal-600"></i>Active <?php echo $numHours; ?> hours</span>
-          <?php if ($numPrice): ?><span class="inline-flex items-center gap-2 text-xs font-semibold bg-teal-600 text-white rounded-full px-3 py-1.5">From $<?php echo $numPrice; ?></span><?php endif; ?>
+          <span class="inline-flex items-center gap-2 text-xs font-medium bg-white border border-u-line rounded-full px-3 py-1.5"><i class="bi bi-globe2 text-teal-600"></i>Many countries</span>
+          <span class="inline-flex items-center gap-2 text-xs font-medium bg-white border border-u-line rounded-full px-3 py-1.5"><i class="bi bi-grid text-teal-600"></i>Many services</span>
+          <span class="inline-flex items-center gap-2 text-xs font-medium bg-white border border-u-line rounded-full px-3 py-1.5"><i class="bi bi-arrow-counterclockwise text-teal-600"></i>Refund if no code</span>
         </div>
 
         <ul class="space-y-3 mb-8">
           <?php foreach ([
-            'Search by country, number type and area code',
-            'Messages appear live, no refreshing needed',
-            'Release a number early whenever you are done',
+            'See the price and availability before you pay',
+            'The code appears live, no refreshing needed',
+            'Cancel any time before the code arrives for a refund',
           ] as $pt): ?>
             <li class="flex items-start gap-3 text-sm"><i class="bi bi-check-circle-fill text-teal-600 mt-0.5 shrink-0"></i><span><?php echo $pt; ?></span></li>
           <?php endforeach; ?>
         </ul>
-        <a href="<?php echo $domain; ?>auth/" class="inline-flex items-center gap-2 bg-teal-600 hover:bg-teal-500 text-white text-sm font-semibold px-6 py-3 rounded-xl transition shadow-sm">Rent a number <i class="bi bi-arrow-right"></i></a>
+        <a href="<?php echo $domain; ?>auth/" class="inline-flex items-center gap-2 bg-teal-600 hover:bg-teal-500 text-white text-sm font-semibold px-6 py-3 rounded-xl transition shadow-sm">Get a number <i class="bi bi-arrow-right"></i></a>
         <p class="text-xs text-u-muted mt-4">Some websites and apps do not accept virtual numbers, so results depend on the service you are verifying with.</p>
       </div>
     </div>
@@ -405,7 +398,7 @@ $siteName     = htmlspecialchars($sitename ?? 'Boost Yard');
       $steps = [
         ['bi-person-plus', 'Create your account', 'Sign up free in under a minute.'],
         ['bi-wallet2', 'Fund your wallet', 'Add funds with the payment methods we support.'],
-        ['bi-grid', 'Choose what you need', 'Boost a profile, buy accounts, or rent a number.'],
+        ['bi-grid', 'Choose what you need', 'Boost a profile, buy accounts, or get a number.'],
         ['bi-box-seam', 'Get it in your dashboard', 'Track boosts, open your accounts, read your SMS codes.'],
       ];
       foreach ($steps as $i => $s): ?>
@@ -487,13 +480,13 @@ $siteName     = htmlspecialchars($sitename ?? 'Boost Yard');
           ["What can I do with " . $sitename . "?", "You can boost social media profiles, buy ready-made social accounts, and rent virtual numbers to receive SMS codes. All three use the same wallet and dashboard."],
           ["How do I buy an account?", "Open Buy Accounts in your dashboard, pick a platform, and preview what is in stock. Choose the exact accounts you want or buy by quantity. Login details appear in My Orders once the order completes."],
           ["What can I see before buying an account?", "Where the supplier provides it, you can preview details such as location and year. You pay only after you have looked at what is available."],
-          ["How do virtual numbers work?", "Search for a number by country and type, rent it, and use it wherever you need an SMS code. Messages show up live in your dashboard, with the code highlighted for easy copying."],
+          ["How do virtual numbers work?", "Pick a country and the service you need a code for, and we give you a number. Use it on that service and the SMS code shows up live in your dashboard, ready to copy."],
           ["Will a virtual number work with every website or app?", "Not always. Some services refuse virtual numbers, so a code is not guaranteed for every site. If you are unsure, check the service's rules before renting."],
-          ["How long does a rented number last?", "A number stays active for " . $numHours . " hours after you rent it. You can release it earlier from your dashboard. When it expires, it is removed from your account."],
+          ["What if the code never arrives?", "Each number waits for a limited time. If no code arrives before it runs out, or you cancel before it does, your wallet is refunded automatically. Once a code has arrived the number counts as used."],
           ["How do I pay?", "Fund your wallet with the payment methods shown in your dashboard, then spend your balance on boosts, accounts and numbers. Your balance is deducted when you place an order."],
           ["What if an order does not arrive or something is wrong?", "Open a support ticket from your dashboard with your order number. Orders that are still being confirmed show their status in My Orders, and our team will review any problem."],
           ["Which platforms are supported for boosting?", "Instagram, TikTok, YouTube, Facebook and X (Twitter), with more being added. Delivery times depend on the service and package."],
-          ["Can I track my orders?", "Yes. My Orders shows your boosts, account purchases and number rentals in one place, each with its status."],
+          ["Can I track my orders?", "Yes. My Orders shows your boosts, account purchases and virtual numbers in one place, each with its status."],
           ["Do I need an account to order?", "Yes. Registration is quick and free, and it lets you manage your wallet, orders and support tickets."],
           ["Is customer support available?", "Yes. You can send support tickets from inside your account at any time and follow the replies there."],
         ];

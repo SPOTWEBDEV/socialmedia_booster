@@ -3,98 +3,97 @@
 Every path is relative to your project root (`booster/`) and mirrors your project exactly.
 
 ## 1. Files that REPLACE existing ones
-| File | What changed |
-|---|---|
-| `admin/dashboard/index.php` | Three provider-balance boxes; new Accounts & numbers row |
-| `admin/deposit/index.php` | Paged (25) with server-side search/filter and real totals |
-| `admin/order/index.php` | Tabs (Boosts / Accounts / Numbers); all three paged on the server |
-| `admin/reach/index.php` | Now uses the admin layout (sidebar + top bar); paged (50), selection kept across pages |
-| `admin/support/index.php` | Paged (25); search/status/source filters run in SQL |
-| `admin/user/index.php` | Paged (25) with server-side search/filter and real totals |
-| `auth/index.php` | Login / register redesigned to match the landing page |
-| `components/client/_user_layout_head.php` | Sidebar: "New Order" is now "Boosting"; adds Buy Accounts and Virtual Numbers |
-| `index.php` | Landing page redesign + new copy |
-| `server/api/deposit.php` | SECURITY + paging: admin/user gates, user id from session, paged |
-| `server/api/orders.php` | SECURITY + paging: every action needs login, paged, one status call per page |
-| `server/api/payment_account.php` | Admin only, capped at 100 rows |
-| `server/api/user_deposits.php` | Capped at 50 rows |
-| `server/api/users.php` | SECURITY + paging: admin only, no password/otp columns, paged |
-| `server/auth/admin.php` | SECURITY: stops the request for signed-out visitors (it used to keep running) |
-| `user/dashboard/index.php` | New stat cards + quick actions; counts use COUNT(*); recent orders paged (10) |
-| `user/deposit/history/index.php` | Paged (20) with server-side search |
-| `user/order/my-order/index.php` | Tabs (Boosts / Accounts / Numbers); paged; sidebar highlight fixed |
-| `user/support/index.php` | Tickets paged (15 per page) |
-| `user/support/list/index.php` | Query capped at 100 (old page, not linked anywhere) |
+- `admin/dashboard/index.php`
+- `admin/deposit/index.php`
+- `admin/order/index.php`
+- `admin/reach/index.php`
+- `admin/support/index.php`
+- `admin/user/index.php`
+- `auth/index.php`
+- `components/client/_user_layout_head.php`
+- `index.php`
+- `server/api/deposit.php`
+- `server/api/orders.php`
+- `server/api/payment_account.php`
+- `server/api/user_deposits.php`
+- `server/api/users.php`
+- `server/auth/admin.php`
+- `server/auth/user.php`
+- `user/dashboard/index.php`
+- `user/deposit/history/index.php`
+- `user/deposit/index.php`
+- `user/order/index.php`
+- `user/order/my-order/index.php`
+- `user/order/order-details/index.php`
+- `user/settings/index.php`
+- `user/support/index.php`
+- `user/support/list/index.php`
 
-## 2. NEW files (nothing to overwrite)
+## 2. NEW files
 - `assets/js/marketplace.js`
 - `assets/js/pager.js`
 - `database/003_accounts_and_numbers.sql`
 - `database/004_indexes.sql`
+- `database/005_switch_numbers_to_smsman.sql`
+- `database/006_currency.sql`
 - `server/api/accounts.php`
 - `server/api/admin_marketplace.php`
+- `server/api/admin_rate.php`
 - `server/api/numbers.php`
-- `server/api/twilio_sms_webhook.php`
-- `server/cron/release_expired_numbers.php`
+- `server/cron/expire_numbers.php`
+- `server/cron/update_rate.php`
 - `server/crypto.php`
+- `server/currency.php`
 - `server/marketplace.php`
+- `server/numbers_lib.php`
 - `server/paginate.php`
 - `server/provider_balances.php`
+- `server/smsman.php`
 - `server/sujan.php`
-- `server/twilio.php`
 - `user/accounts/index.php`
 - `user/accounts/orders/index.php`
 - `user/numbers/index.php`
 
-## 3. Database (run once, in order)
-1. `database/003_accounts_and_numbers.sql` (accounts + numbers tables)
-2. `database/004_indexes.sql` (speeds up the paged lists; "Duplicate key name" errors are safe to ignore)
+Delete these if you installed an earlier package: `server/twilio.php`, `server/api/twilio_sms_webhook.php`, `server/cron/release_expired_numbers.php`.
 
-## 4. `.env` (add; not included because it holds your secrets)
+## 3. Database (run in order; skip any you already ran)
+1. `003_accounts_and_numbers.sql` (or `005_switch_numbers_to_smsman.sql` if you ran an older 003)
+2. `004_indexes.sql` (ignore "Duplicate key name")
+3. **`006_currency.sql`**: adds each customer's display currency and the settings table for the exchange-rate manager.
+
+## 4. `.env`
+No new keys this round. Keep the Sujan and SMS-Man keys from before (`SMSMAN_USD_PER_UNIT` is still required before numbers can be sold).
+
+## 5. Cron (optional but recommended)
 ```
-SUJAN_API_KEY=rs_your_secret_key_here
-SUJAN_BASE_URL=https://api.sujanlogsmarketplace.com/v1
-NGN_PER_USD=1600              # fallback only; the rate set in Admin Dashboard is used first
-ACCOUNT_MARKUP_PERCENT=30
-
-TWILIO_ACCOUNT_SID=ACxxxxxxxx
-TWILIO_AUTH_TOKEN=xxxxxxxx
-NUMBER_COUNTRIES=US,CA,GB
-NUMBER_PRICE_USD=2.00
-NUMBER_RENTAL_HOURS=24
-NUMBER_MAX_ACTIVE=5
-
-# php -r "echo base64_encode(random_bytes(32)), PHP_EOL;"
-DATA_ENC_KEY=
+0 3 * * * php /home/USER/boostyard.com/server/cron/update_rate.php      # exchange rate, once a day
+* * * * * php /home/USER/boostyard.com/server/cron/expire_numbers.php   # number timeouts and refunds
 ```
-APP_URL must be public HTTPS with a trailing slash so Twilio can reach the SMS webhook.
+Without the rate cron the rate still refreshes itself on the first page visit after 24 hours (at most one attempt per hour).
 
-## 5. Cron (every 5 minutes)
-```
-*/5 * * * * php /home/USER/boostyard.com/server/cron/release_expired_numbers.php
-```
+## 6. How currency works
+- **Money is stored in USD** (wallet, prices, deposits). Customers see Naira or Dollars depending on **Settings > Display currency** (new customers default to Naira). Admin pages stay in USD.
+- **One rate everywhere**: the field you already edit on the admin dashboard (`admin.usd_to_naria_rate`). Deposits, prices and displays all read it.
+- **Daily auto-update**: fetched from open.er-api.com (backups: two currency-api mirrors), then `fetched + amount added`, rounded up to a multiple. Defaults: add 5, round up to 5, so a fetched 1,345 becomes 1,350. Change both on the admin dashboard under **Exchange rate**.
+- **If the fetch fails** the current rate stays and the error is shown in that panel. A fetched rate that differs by more than 30% from the current one is not applied automatically (it is shown for you to check).
+- **Manual edit**: type a rate in the pricing form on the admin dashboard and save. That pauses the daily update until you tick "Update the rate automatically" again. "Fetch now" applies a new rate immediately.
+- Account and number prices are built in naira and rounded up to a clean amount (for example N9,100), so what customers see is exactly what is charged.
+- Boosting pages, the wallet balance, My Orders, accounts and numbers all follow the customer's currency. The deposit form takes the amount in the customer's currency.
 
-## 6. How the limits work now
-- Every list is paged on the server: default 20-25 rows, hard maximum 100 per request.
-- Search (and the status filter where the database holds the status) runs in SQL, so it covers every page, not just the one on screen.
-- Totals on the admin Users / Deposits / Support pages are counted by the database, not by adding up the rows on screen.
-- Boost order status comes live from your provider, so on the Orders pages the "Completed" and "Processing" cards and the status filter describe the current page. Total and revenue cover every order.
-- Provider balances on the admin dashboard are cached for 60 seconds with short timeouts.
+**Good to know:** because wallets are stored in dollars, a balance shown in Naira moves a little whenever the rate changes. Customers are told this on the settings page. Exchange APIs return the official bank rate; if you price at the street rate, raise the "add" amount or set the rate by hand.
 
-## 7. Security fixes included (please keep them)
-Before this update, these were reachable without logging in:
-- `server/api/users.php` returned every user row including password hashes and OTPs.
-- `server/api/orders.php` let anyone update or delete orders and read any customer's orders.
-- `server/api/deposit.php` listed every deposit and any user's deposits.
-- `server/auth/admin.php` redirected signed-out visitors but did not stop the script, so admin endpoints such as deposit approval still ran.
-All of these now require the right login. If anyone could have reached them, consider rotating user passwords and API keys.
+## 7. Accounts: sold-out and the 502 errors
+- Sold-out accounts are no longer listed (checked on the server and in the page), and a purchase is refused if stock ran out meanwhile.
+- The 502s came from the supplier's separate `/pricing` call. Prices are now read from the product list you already load, `/pricing` is only a fallback, and the stock preview is optional (if it fails the customer can still buy by quantity).
+- Customers now see a plain message instead of a bare 502. Admins also get the supplier's raw answer in the response.
+- **To see exactly what Sujan returns for a product**, sign in as admin and open `/server/api/accounts.php?action=debug&product_id=53` (use the product id from the error). If something still fails, send me that output.
 
 ## 8. Test checklist
-1. Open `/server/api/users.php` while signed out: expect a 401 JSON message, not user data.
-2. Admin: Users, Orders, Deposits, Support, Email Campaign each show a pager and search across pages. Email Campaign now has the sidebar.
-3. Admin dashboard shows three provider-balance boxes (a box says "Unavailable" if its API keys are not set).
-4. Customer: sidebar says "Boosting"; dashboard shows quick actions; My Orders tabs work; sign-in and sign-up match the landing page.
-5. Rent a number and buy an account with a small wallet, as in the earlier notes.
+1. Run `006_currency.sql`. Admin dashboard: the **Exchange rate** panel shows the rate. Press **Fetch now** and confirm it applies the amount added and rounding.
+2. Switch the exchange fetch off (untick auto, save), edit the rate in the pricing form, and confirm it stays after a refresh.
+3. Customer: Settings > Display currency. Switch between Naira and Dollar and confirm prices, wallet, accounts, numbers, boosting and My Orders all change together.
+4. `/user/accounts/`: no sold-out items. Open a product, buy 1 with a small wallet.
+5. Deposit as a Naira customer: type a naira amount, confirm the payment step shows it.
 
-## 9. Placeholders still to replace
-Landing stats and testimonials, the footer address, and the Privacy / Terms links. `auth/terms_conditions.html` (linked from sign-up) does not exist in your project, so that link currently 404s.
+## 9. Still to replace (placeholders)
+Landing stats and testimonials, the footer address, Privacy and Terms links, and `auth/terms_conditions.html` (linked from sign-up, missing).

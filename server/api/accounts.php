@@ -1,44 +1,76 @@
 <?php
 // JSON API for the "Buy Accounts" feature. Session-authenticated, CSRF-protected.
+ini_set('display_errors', '0');   // warnings must never be printed into the JSON (XAMPP has display_errors on by default)
 require_once '../connection.php';
 require_once '../marketplace.php';
 require_once '../crypto.php';
 require_once '../sujan.php';
 
-$uid    = require_user_json($connection);
 $action = $_GET['action'] ?? $_POST['action'] ?? '';
+$uid    = ($action === 'debug') ? 0 : require_user_json($connection);   // 'debug' is admin-only and checked inside
 $in     = json_decode(file_get_contents('php://input'), true) ?: [];
 $sujan  = new SujanClient();
+
+/** Product list from the supplier. Cached 60s for browsing; $fresh = true skips the cache (used when money is about to move). */
+function sj_products(SujanClient $sujan, bool $fresh = false): array {
+    $cache = sys_get_temp_dir() . '/by_products.json';
+    if (!$fresh && is_file($cache) && time() - filemtime($cache) < 60) { $raw = json_decode((string) file_get_contents($cache), true); if (is_array($raw)) return $raw; }
+    $raw = $sujan->products();
+    @file_put_contents($cache, json_encode($raw));
+    return $raw;
+}
+function sj_find(array $raw, int $pid): ?array {
+    foreach (($raw['data'] ?? []) as $p) if ((int) ($p['id'] ?? 0) === $pid) return $p;
+    return null;
+}
+/** Unit price (supplier minor units). The product list already carries it; the /pricing endpoint is only a fallback. */
+function sj_unit_minor(SujanClient $sujan, ?array $product, int $pid): int {
+    $m = $product ? price_minor_of($product) : 0;
+    if ($m > 0) return $m;
+    try { return price_minor_of($sujan->pricing($pid)['data'] ?? []); } catch (SujanException $e) { return 0; }
+}
 
 try {
     switch ($action) {
 
     case 'products': {
-        // 60s file cache so page loads don't hammer the supplier.
-        $cache = sys_get_temp_dir() . '/by_products.json';
-        if (is_file($cache) && time() - filemtime($cache) < 60) { $raw = json_decode(file_get_contents($cache), true); }
-        else { $raw = $sujan->products(); file_put_contents($cache, json_encode($raw)); }
+        $raw  = sj_products($sujan);
         $list = [];
         foreach (($raw['data'] ?? []) as $p) {
+            $stock = flat_int($p['available_stock'] ?? $p['stock'] ?? 0);
+            if ($stock < 1) continue;                         // sold out: hidden from customers
             $list[] = [
-                'id'        => (int)$p['id'],
-                'name'      => (string)($p['name'] ?? 'Account'),
-                'platform'  => (string)($p['platform'] ?? ''),
-                'stock'     => (int)($p['available_stock'] ?? $p['stock'] ?? 0),
-                'price_usd' => usd_from_minor((int)($p['price_minor'] ?? 0)),
+                'id'        => (int)($p['id'] ?? 0),
+                'name'      => flat_text($p['name'] ?? null, 'Account'),
+                'platform'  => flat_text($p['platform'] ?? ($p['category'] ?? null)),
+                'stock'     => $stock,
+                'price_usd' => usd_from_minor(price_minor_of($p)),
             ];
         }
+        // Admin-only: ?debug=1 shows the first raw product next to how it was read.
+        if (($_GET['debug'] ?? '') === '1' && !empty($_SESSION['admin_'])) json_out(['success' => true, 'raw_first' => ($raw['data'][0] ?? null), 'mapped_first' => ($list[0] ?? null)]);
         json_out(['success' => true, 'data' => $list, 'balance' => user_balance($connection, $uid)]);
     }
 
     case 'stock': {
+        $pid  = (int)($_GET['product_id'] ?? 0);
+        $prod = sj_find(sj_products($sujan), $pid);
+        if (!$prod) json_out(['success' => false, 'message' => 'This product is no longer listed.'], 404);
+        $unit = usd_from_minor(sj_unit_minor($sujan, $prod, $pid));
+        $opts = []; $available = flat_int($prod['available_stock'] ?? $prod['stock'] ?? 0); $note = '';
+        try {   // the preview list is a nice-to-have: if the supplier cannot give it, the customer can still buy by quantity
+            $s = $sujan->stock($pid);
+            $available = flat_int($s['data']['available_stock'] ?? $available);
+            $opts = array_values(array_filter(array_map(fn($o) => isset($o['id']) ? ['id' => (int)$o['id'], 'public_data' => flat_text($o['public_data'] ?? ''), 'preview' => is_array($o['preview'] ?? null) ? $o['preview'] : []] : null,
+                                      $s['data']['options'] ?? [])));
+        } catch (SujanException $e) { $note = 'Account previews are unavailable right now. You can still buy by quantity.'; }
+        json_out(['success' => true, 'available' => $available, 'unit_usd' => $unit, 'options' => $opts, 'note' => $note]);
+    }
+
+    case 'debug': {   // admin only: raw supplier answers for one product, to see exactly why a call fails
+        if (empty($_SESSION['admin_'])) json_out(['success' => false, 'message' => 'Admin only.'], 403);
         $pid = (int)($_GET['product_id'] ?? 0);
-        $s = $sujan->stock($pid);
-        $p = $sujan->pricing($pid);
-        $unit = usd_from_minor((int)($p['data']['price_minor'] ?? 0));
-        $opts = array_map(fn($o) => ['id' => (int)$o['id'], 'public_data' => (string)($o['public_data'] ?? ''), 'preview' => $o['preview'] ?? []],
-                          $s['data']['options'] ?? []);
-        json_out(['success' => true, 'available' => (int)($s['data']['available_stock'] ?? 0), 'unit_usd' => $unit, 'options' => $opts]);
+        json_out(['success' => true, 'stock' => $sujan->probe("/products/$pid/stock"), 'pricing' => $sujan->probe("/products/$pid/pricing"), 'product' => $sujan->probe("/products/$pid")]);
     }
 
     case 'buy': {
@@ -52,17 +84,19 @@ try {
                     $payload = ['product_id' => $pid, 'quantity' => $qty]; $count = $qty; }
         if ($count > 10) json_out(['success' => false, 'message' => 'Max 10 accounts per order.'], 422);
 
-        // Price comes from the supplier, never from the browser.
-        $pr = $sujan->pricing($pid)['data'] ?? [];
-        if (strtoupper($pr['currency'] ?? 'NGN') !== 'NGN') json_out(['success' => false, 'message' => 'Unsupported supplier currency.'], 502);
-        $unitMinor = (int)($pr['price_minor'] ?? 0);
-        if ($unitMinor <= 0) json_out(['success' => false, 'message' => 'Price unavailable. Try again shortly.'], 502);
+        // Price and stock come from the supplier (a fresh list), never from the browser.
+        $product = sj_find(sj_products($sujan, true), $pid);
+        if (!$product) json_out(['success' => false, 'message' => 'This product is no longer available.'], 404);
+        $left = flat_int($product['available_stock'] ?? $product['stock'] ?? 0);
+        if ($left < $count) json_out(['success' => false, 'message' => $left < 1 ? 'Sorry, this just sold out.' : "Only $left left. Lower the quantity and try again."], 409);
+        $cur = strtoupper(flat_text($product['currency'] ?? ($product['price']['currency'] ?? 'NGN'), 'NGN'));
+        if ($cur !== 'NGN') json_out(['success' => false, 'message' => 'Unsupported supplier currency.'], 502);
+        $unitMinor = sj_unit_minor($sujan, $product, $pid);
+        if ($unitMinor <= 0) json_out(['success' => false, 'message' => 'Price unavailable. Please try again shortly.'], 502);
         $costMinor = $unitMinor * $count;
-        $charge    = usd_from_minor($costMinor);
-
-        $prod = $sujan->products();
-        $name = 'Account'; $platform = '';
-        foreach (($prod['data'] ?? []) as $p) if ((int)$p['id'] === $pid) { $name = $p['name'] ?? $name; $platform = $p['platform'] ?? ''; }
+        $charge    = round(usd_from_minor($unitMinor) * $count, 4);   // per-unit price (already a clean naira amount) times quantity
+        $name      = flat_text($product['name'] ?? null, 'Account');
+        $platform  = flat_text($product['platform'] ?? ($product['category'] ?? null));
 
         if (!wallet_debit($connection, $uid, $charge)) json_out(['success' => false, 'message' => 'Insufficient balance. Fund your wallet first.'], 402);
 
@@ -136,7 +170,9 @@ try {
     default: json_out(['success' => false, 'message' => 'Unknown action.'], 400);
     }
 } catch (SujanException $e) {
-    json_out(['success' => false, 'message' => $e->getMessage()], 502);
+    $out = ['success' => false, 'message' => $e->definite ? $e->getMessage() : 'The accounts supplier is not responding right now. Please try again in a moment.'];
+    if (!empty($_SESSION['admin_'])) $out['detail'] = ['http' => $e->http, 'supplier_message' => $e->getMessage(), 'body' => $e->detail];   // only admins see the raw answer
+    json_out($out, 502);
 } catch (Throwable $e) {
     error_log('accounts api: ' . $e->getMessage());
     json_out(['success' => false, 'message' => 'Something went wrong. Please try again.'], 500);

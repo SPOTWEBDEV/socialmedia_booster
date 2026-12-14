@@ -1,14 +1,11 @@
 <?php
 // Shared helpers for the accounts + virtual numbers features.
+require_once __DIR__ . '/currency.php';   // env_num(), ngn_per_usd(), price helpers, display helpers
 function json_out(array $data, int $code = 200): void {
     http_response_code($code);
     header('Content-Type: application/json');
     echo json_encode($data);
     exit;
-}
-function env_num(string $key, float $default): float {
-    $v = $_ENV[$key] ?? '';
-    return is_numeric($v) ? (float)$v : $default;
 }
 if (!function_exists('csrf_token')) {
     function csrf_token(): string {
@@ -30,21 +27,10 @@ function require_user_json(mysqli $c): int {
     if (!$row || $row['status'] !== 'active') json_out(['success' => false, 'message' => 'Your account cannot place orders right now.'], 403);
     return $id;
 }
-/** NGN per 1 USD. Uses the rate you already set in Admin Dashboard > settings (admin.usd_to_naria_rate); .env NGN_PER_USD is only a fallback. */
-function ngn_per_usd(): float {
-    static $rate = null;
-    if ($rate !== null) return $rate;
-    global $connection;
-    try {
-        $r = $connection->query('SELECT usd_to_naria_rate FROM admin WHERE usd_to_naria_rate > 0 ORDER BY id ASC LIMIT 1');
-        $v = $r ? (float)($r->fetch_row()[0] ?? 0) : 0;
-    } catch (Throwable $e) { $v = 0; }
-    return $rate = $v > 0 ? $v : max(env_num('NGN_PER_USD', 1600), 1);
-}
-/** Supplier prices are NGN minor units (kobo). Convert to the wallet's USD, add your markup. */
+/** Supplier prices are NGN minor units (kobo). Customer price = cost + markup, rounded up to a clean naira amount, stored as USD. */
 function usd_from_minor(int $minor): float {
     $markup = env_num('ACCOUNT_MARKUP_PERCENT', 30);
-    return max(0.01, round(($minor / 100 / ngn_per_usd()) * (1 + $markup / 100), 2));
+    return price_usd_from_ngn(($minor / 100) * (1 + $markup / 100));
 }
 function user_balance(mysqli $c, int $uid): float {
     $st = $c->prepare('SELECT balance FROM users WHERE id = ?');
@@ -70,4 +56,25 @@ function require_admin_json(mysqli $c): int {
     $st->bind_param('i', $id); $st->execute();
     if (!$st->get_result()->fetch_assoc()) json_out(['success' => false, 'message' => 'Admin sign-in required.'], 401);
     return $id;
+}
+
+/** Supplier fields are not always plain text (e.g. platform may be {"id":3,"name":"Facebook"}). Always return a string. */
+function flat_text($v, string $default = ''): string {
+    if (is_array($v)) {
+        foreach (['name', 'title', 'label', 'slug', 'platform'] as $k) if (isset($v[$k]) && is_scalar($v[$k])) return (string) $v[$k];
+        foreach ($v as $x) if (is_scalar($x)) return (string) $x;
+        return $default;
+    }
+    return is_scalar($v) && (string) $v !== '' ? (string) $v : $default;
+}
+function flat_int($v): int {
+    if (is_array($v)) foreach (['available', 'count', 'stock', 'quantity', 'total'] as $k) if (isset($v[$k]) && is_numeric($v[$k])) return (int) $v[$k];
+    return is_numeric($v) ? (int) $v : 0;
+}
+/** Unit price in minor units from whichever shape the supplier uses. */
+function price_minor_of(array $p): int {
+    foreach ([$p['price_minor'] ?? null, $p['pricing']['price_minor'] ?? null, $p['price']['minor'] ?? null, $p['price']['price_minor'] ?? null, $p['unit_price_minor'] ?? null] as $c) {
+        if (is_numeric($c)) return (int) $c;
+    }
+    return 0;
 }

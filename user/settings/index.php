@@ -26,6 +26,22 @@ if ($row = $res->fetch_assoc()) {
 // ===================== HANDLE FORM SUBMISSION =====================
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
+  // --- Save display currency ---
+  if (isset($_POST['save_currency'])) {
+    $newCur = (($_POST['display_currency'] ?? '') === 'USD') ? 'USD' : 'NGN';
+    try {
+      $cs = $connection->prepare("UPDATE users SET display_currency = ? WHERE id = ?");
+      $cs->bind_param("si", $newCur, $user_id);
+      $cs->execute();
+      $display_currency = $newCur;   // applies to this very page load
+      $flashMessage = $newCur === 'NGN' ? 'Prices now show in Naira (₦).' : 'Prices now show in US Dollars ($).';
+    } catch (Throwable $e) {
+      error_log('save_currency: ' . $e->getMessage());
+      $flashMessage = 'Could not save your currency. Please try again.';
+      $flashType = 'error';
+    }
+  }
+
   // --- Save Security Settings ---
   if (isset($_POST['save_settings'])) {
     $two_step = isset($_POST['two_step']) ? 1 : 0;
@@ -170,6 +186,32 @@ include '../../components/client/_user_layout_head.php';
         </div>
       <?php endif; ?>
     <?php endif; ?>
+
+    <!-- Display currency -->
+    <form method="POST" class="bg-u-card border border-u-line rounded-2xl overflow-hidden shadow-sm mb-6">
+      <div class="px-6 pt-6 pb-2">
+        <h3 class="font-display font-semibold text-u-text">Display currency</h3>
+        <p class="text-xs text-u-muted mt-1">Choose how prices and your balance are shown. Your wallet itself does not change.</p>
+      </div>
+      <div class="px-6 py-4 grid sm:grid-cols-2 gap-3">
+        <?php $curNow = currency_code(); foreach (['NGN' => ['Naira', '₦'], 'USD' => ['US Dollar', '$']] as $code => [$label, $sym]): ?>
+          <label class="relative cursor-pointer">
+            <input type="radio" name="display_currency" value="<?php echo $code; ?>" class="sr-only peer" <?php echo $curNow === $code ? 'checked' : ''; ?>>
+            <div class="flex items-center gap-3 border border-u-line rounded-xl px-4 py-3 peer-checked:border-blue-500 peer-checked:bg-blue-50/60 transition">
+              <span class="w-9 h-9 rounded-lg bg-u-surface flex items-center justify-center font-bold text-u-text"><?php echo $sym; ?></span>
+              <span><span class="block text-sm font-semibold text-u-text"><?php echo $label; ?></span><span class="block text-xs text-u-muted"><?php echo $code; ?></span></span>
+            </div>
+          </label>
+        <?php endforeach; ?>
+      </div>
+      <p class="px-6 pb-3 text-xs text-u-muted">Today's rate: <strong class="text-u-text">$1 = ₦<?php echo number_format(ngn_per_usd(), 2); ?></strong>. Naira amounts follow this rate, so a balance shown in naira can move slightly when the rate changes.</p>
+      <div class="px-6 py-4 border-t border-u-line flex items-center justify-end bg-u-surface/40">
+        <button type="submit" name="save_currency"
+          class="inline-flex items-center gap-2 bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-400 hover:to-indigo-500 text-white text-sm font-semibold px-5 py-2.5 rounded-xl transition shadow-sm">
+          <i class="bi bi-check2"></i> Save currency
+        </button>
+      </div>
+    </form>
 
     <!-- Security settings -->
     <form method="POST" class="bg-u-card border border-u-line rounded-2xl overflow-hidden shadow-sm mb-6">
@@ -323,3 +365,7 @@ include '../../components/client/_user_layout_head.php';
 
 </body>
 </html>
+
+
+
+# File: booster/user/signout/error_log

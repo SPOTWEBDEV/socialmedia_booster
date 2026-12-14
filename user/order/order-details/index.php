@@ -238,9 +238,9 @@ document.getElementById("quanity").addEventListener("input", function () {
     const total = thirdPartyPrice + siteFee;
 
     document.getElementById("totalPrice").value = total.toFixed(4);
-    document.getElementById("thirdPartyFee").textContent = "$" + thirdPartyPrice.toFixed(4);
-    document.getElementById("siteFeeDisplay").textContent = "$" + siteFee.toFixed(4);
-    document.getElementById("totalDisplay").textContent = "$" + total.toFixed(4);
+    document.getElementById("thirdPartyFee").textContent = money(thirdPartyPrice);
+    document.getElementById("siteFeeDisplay").textContent = money(siteFee);
+    document.getElementById("totalDisplay").textContent = money(total);
     breakdown.classList.remove("hidden");
   } else {
     document.getElementById("totalPrice").value = "";

@@ -133,22 +133,22 @@ include '../../components/admin/_layout_head.php';
     <!-- ===== Numbers tab ===== -->
     <div id="tab-numbers" class="hidden">
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
-        <div class="bg-card border border-line rounded-2xl p-5"><p class="text-xs text-slate-500 mb-1">Rentals</p><p id="nStatTotal" class="font-display text-2xl font-semibold text-white">0</p></div>
-        <div class="bg-card border border-line rounded-2xl p-5"><p class="text-xs text-slate-500 mb-1">Active now</p><p id="nStatActive" class="font-display text-2xl font-semibold text-emerald-400">0</p></div>
+        <div class="bg-card border border-line rounded-2xl p-5"><p class="text-xs text-slate-500 mb-1">Numbers requested</p><p id="nStatTotal" class="font-display text-2xl font-semibold text-white">0</p></div>
+        <div class="bg-card border border-line rounded-2xl p-5"><p class="text-xs text-slate-500 mb-1">Waiting for SMS</p><p id="nStatActive" class="font-display text-2xl font-semibold text-emerald-400">0</p></div>
         <div class="bg-card border border-line rounded-2xl p-5"><p class="text-xs text-slate-500 mb-1">Revenue</p><p id="nStatRev" class="font-display text-2xl font-semibold text-blue-400">$0.00</p></div>
-        <div class="bg-card border border-line rounded-2xl p-5"><p class="text-xs text-slate-500 mb-1">SMS received</p><p id="nStatSms" class="font-display text-2xl font-semibold text-slate-300">0</p></div>
+        <div class="bg-card border border-line rounded-2xl p-5"><p class="text-xs text-slate-500 mb-1">Codes delivered</p><p id="nStatSms" class="font-display text-2xl font-semibold text-slate-300">0</p></div>
       </div>
       <section class="bg-card border border-line rounded-2xl overflow-hidden">
         <div class="p-5 border-b border-line flex flex-wrap gap-3">
           <input id="nSearch" type="search" placeholder="Search customer or number" class="flex-1 min-w-[200px] bg-surface border border-line rounded-lg px-3 py-2 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50">
-          <select id="nStatus" class="bg-surface border border-line rounded-lg px-3 py-2 text-sm text-slate-300"><option value="">All statuses</option><option>active</option><option>expired</option><option>released</option></select>
+          <select id="nStatus" class="bg-surface border border-line rounded-lg px-3 py-2 text-sm text-slate-300"><option value="">All statuses</option><option>waiting</option><option>received</option><option>cancelled</option><option>expired</option></select>
         </div>
         <div class="overflow-x-auto scrollbar-thin"><table class="w-full text-sm">
           <thead><tr class="border-b border-line text-left text-xs uppercase tracking-wider text-slate-500">
-            <th class="px-5 py-3 font-medium font-mono">#</th><th class="px-3 py-3 font-medium">Customer</th><th class="px-3 py-3 font-medium">Number</th><th class="px-3 py-3 font-medium">Paid</th>
-            <th class="px-3 py-3 font-medium">Status</th><th class="px-3 py-3 font-medium">SMS</th><th class="px-3 py-3 font-medium text-right">Action</th></tr></thead>
+            <th class="px-5 py-3 font-medium font-mono">#</th><th class="px-3 py-3 font-medium">Customer</th><th class="px-3 py-3 font-medium">Number / service</th><th class="px-3 py-3 font-medium">Paid / cost</th>
+            <th class="px-3 py-3 font-medium">Status</th><th class="px-3 py-3 font-medium">Code</th><th class="px-3 py-3 font-medium text-right">Action</th></tr></thead>
           <tbody id="nBody" class="divide-y divide-line"></tbody></table></div>
-        <p id="nEmpty" class="hidden px-6 py-12 text-center text-sm text-slate-500">No number rentals.</p>
+        <p id="nEmpty" class="hidden px-6 py-12 text-center text-sm text-slate-500">No numbers yet.</p>
       </section>
     </div>
   </main>
@@ -455,7 +455,7 @@ loadOrders();
 (function () {
   const loaded = {}; let accData = [], numData = [];
   const cls = s => ({completed:'bg-emerald-500/15 text-emerald-400', active:'bg-emerald-500/15 text-emerald-400', pending:'bg-sky-500/15 text-sky-400',
-    review:'bg-amber-500/15 text-amber-400', failed:'bg-rose-500/15 text-rose-400', expired:'bg-slate-500/15 text-slate-400', released:'bg-slate-500/15 text-slate-400'}[s] || 'bg-slate-500/15 text-slate-400');
+    review:'bg-amber-500/15 text-amber-400', failed:'bg-rose-500/15 text-rose-400', expired:'bg-slate-500/15 text-slate-400', released:'bg-slate-500/15 text-slate-400', waiting:'bg-amber-500/15 text-amber-400', received:'bg-emerald-500/15 text-emerald-400', cancelled:'bg-slate-500/15 text-slate-400'}[s] || 'bg-slate-500/15 text-slate-400');
   const pill = s => `<span class="inline-flex text-xs px-2 py-1 rounded-full ${cls(s)}">${esc(s)}</span>`;
   const who = r => `<div class="text-slate-200">${esc(r.fullname || 'Deleted user')}</div><div class="text-xs text-slate-500">${esc(r.email || '')}</div>`;
   const api = (p, body) => mpApi('admin_marketplace.php?' + p, body ? { method: 'POST', body } : {});
@@ -550,14 +550,14 @@ loadOrders();
     rows.forEach(r => {
       const tr = document.createElement('tr'); tr.className = 'hover:bg-surface/60';
       tr.innerHTML = `<td class="px-5 py-3 font-mono text-slate-500">#${r.id}<div class="text-[11px]">${esc(r.created_at)}</div></td><td class="px-3 py-3">${who(r)}</td>
-        <td class="px-3 py-3 font-mono text-slate-200">${esc(r.phone_number)}<div class="text-xs text-slate-500">${esc(r.country)}</div></td>
-        <td class="px-3 py-3 font-mono text-slate-200">${usd(r.price_usd)}</td>
+        <td class="px-3 py-3"><div class="font-mono text-slate-200">+${esc(r.phone_number)}</div><div class="text-xs text-slate-500">${esc(r.service_name)} · ${esc(r.country_name)}</div></td>
+        <td class="px-3 py-3 font-mono"><div class="text-slate-200">${usd(r.price_usd)}</div><div class="text-xs text-slate-500">cost ${Number(r.cost_raw).toFixed(2)}</div></td>
         <td class="px-3 py-3">${pill(r.status)}<div class="text-[11px] text-slate-500 font-mono mt-1">${esc(r.expires_at)}</div></td>
-        <td class="px-3 py-3 text-slate-300">${r.sms_count}<div class="text-[11px] text-slate-500">${esc(r.last_sms || '')}</div></td>
-        <td class="px-3 py-3 text-right">${r.status === 'active' ? '<button class="rel text-xs px-3 py-1.5 rounded-lg border border-line text-rose-400 hover:bg-rose-500/10">Release</button>' : ''}</td>`;
+        <td class="px-3 py-3 text-slate-300">${+r.got_code ? '<span class="text-emerald-400">Delivered</span>' : '<span class="text-slate-500">None</span>'}</td>
+        <td class="px-3 py-3 text-right">${r.status === 'waiting' ? '<button class="rel text-xs px-3 py-1.5 rounded-lg border border-line text-rose-400 hover:bg-rose-500/10">Cancel &amp; refund</button>' : ''}</td>`;
       const b = tr.querySelector('.rel');
-      if (b) b.onclick = async () => { if (!confirm('Release ' + r.phone_number + ' now? The customer loses access and gets no refund.')) return;
-        try { await api('action=release_number', { id: r.id }); mpToast('Released'); loadNumbers(); } catch (e) { mpToast(e.message, false); } };
+      if (b) b.onclick = async () => { if (!confirm('Cancel +' + r.phone_number + ' with SMS-Man and refund ' + usd(r.price_usd) + ' to the customer?')) return;
+        try { await api('action=cancel_number', { id: r.id }); mpToast('Cancelled and refunded'); loadNumbers(); } catch (e) { mpToast(e.message, false); } };
       body.appendChild(tr);
     });
   }

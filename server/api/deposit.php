@@ -1,4 +1,5 @@
 <?php
+ini_set('display_errors', '0');   // keep PHP warnings out of the JSON
 // Paged deposit list.
 //   action=admin : every deposit with the customer's name/email. Admin only.
 //   action=user  : the signed-in customer's own deposits. The user id comes from the SESSION (a posted userId is ignored).

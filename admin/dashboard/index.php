@@ -7,6 +7,7 @@ include_once '../../server/auth/admin/otp.php';
 
 // Provider balances (cached 60s with short timeouts: a slow/failed API must not break the dashboard)
 include_once '../../server/provider_balances.php';
+include_once '../../server/currency.php';
 $providerBalances = [];
 try { $providerBalances = provider_balances(new Api($api_key)); }
 catch (Throwable $e) { error_log('Provider balances error: ' . $e->getMessage()); }
@@ -31,8 +32,8 @@ try {
     $mkt['acc_orders']  = count_rows($connection, "SELECT COUNT(*) FROM account_orders WHERE status='completed'");
     $mkt['acc_review']  = count_rows($connection, "SELECT COUNT(*) FROM account_orders WHERE status IN ('review','pending')");
     $mkt['acc_revenue'] = (float) mysqli_fetch_row(mysqli_query($connection, "SELECT COALESCE(SUM(price_usd),0) FROM account_orders WHERE status='completed'"))[0];
-    $mkt['num_active']  = count_rows($connection, "SELECT COUNT(*) FROM virtual_numbers WHERE status='active'");
-    $mkt['num_revenue'] = (float) mysqli_fetch_row(mysqli_query($connection, "SELECT COALESCE(SUM(price_usd),0) FROM virtual_numbers"))[0];
+    $mkt['num_active']  = count_rows($connection, "SELECT COUNT(*) FROM virtual_numbers WHERE status='waiting'");
+    $mkt['num_revenue'] = (float) mysqli_fetch_row(mysqli_query($connection, "SELECT COALESCE(SUM(price_usd),0) FROM virtual_numbers WHERE status='received'"))[0];
 } catch (Throwable $e) { error_log('admin marketplace stats: ' . $e->getMessage()); }
 
 $getAmount = mysqli_query($connection, "SELECT SUM(amount) AS total FROM deposits WHERE status='approved'");
@@ -65,6 +66,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_price'])) {
             $stmt->bind_param("ssi", $p, $r, $adminId);
 
             if ($stmt->execute()) {
+                // Editing the rate by hand pauses the daily auto-update (turn it back on in the Exchange rate panel).
+                try { if (abs((float) $new_rate - (float) $usd_to_naria_rate) > 0.004) fx_set($connection, ['fx_mode' => 'manual']); }
+                catch (Throwable $e) { error_log('fx manual flag: ' . $e->getMessage()); }
                 header('Location: ?updated=1');   // PRG: refreshing won't resubmit the form
                 exit;
             }
@@ -229,7 +233,7 @@ include '../../components/admin/_layout_head.php';
             <i class="bi bi-phone text-lg text-emerald-400"></i>
           </div>
           <div class="min-w-0">
-            <p class="text-xs text-slate-500 mb-1 truncate">Active numbers</p>
+            <p class="text-xs text-slate-500 mb-1 truncate">Numbers waiting for SMS</p>
             <p class="font-display text-xl font-semibold text-white"><?php echo (int) $mkt['num_active']; ?></p>
           </div>
         </div>
@@ -242,6 +246,47 @@ include '../../components/admin/_layout_head.php';
             <p class="font-display text-xl font-semibold text-white">$<?php echo number_format($mkt['num_revenue'], 2); ?></p>
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- ===================== EXCHANGE RATE ===================== -->
+    <div class="mb-8">
+      <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">Exchange rate (USD to NGN)</p>
+      <div class="bg-card border border-line rounded-2xl overflow-hidden max-w-2xl">
+        <div class="px-6 py-5 flex flex-wrap items-center justify-between gap-4 border-b border-line">
+          <div>
+            <p class="text-xs text-slate-500 mb-1">Rate in use everywhere</p>
+            <p class="font-display text-3xl font-semibold text-white">&#8358;<span id="fxRate">…</span> <span class="text-sm text-slate-500 font-normal">per $1</span></p>
+          </div>
+          <span id="fxMode" class="text-xs font-semibold px-3 py-1.5 rounded-full border border-line text-slate-400">…</span>
+        </div>
+        <div class="px-6 py-4 text-sm text-slate-400 space-y-1.5" id="fxDetail">Loading…</div>
+        <div id="fxError" class="hidden mx-6 mb-4 text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2"></div>
+
+        <div class="px-6 py-5 border-t border-line grid sm:grid-cols-3 gap-4">
+          <label class="flex items-center gap-3 sm:col-span-3 cursor-pointer">
+            <input type="checkbox" id="fxAuto" class="w-4 h-4 accent-blue-500">
+            <span class="text-sm text-slate-200">Update the rate automatically every day</span>
+          </label>
+          <div>
+            <label class="text-xs text-slate-400 mb-1.5 block" for="fxBuffer">Add to fetched rate (&#8358;)</label>
+            <input id="fxBuffer" type="number" min="0" step="1" class="w-full bg-surface border border-line rounded-lg px-3 py-2.5 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/50">
+          </div>
+          <div>
+            <label class="text-xs text-slate-400 mb-1.5 block" for="fxRound">Round up to a multiple of (&#8358;)</label>
+            <input id="fxRound" type="number" min="0" step="1" class="w-full bg-surface border border-line rounded-lg px-3 py-2.5 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/50">
+          </div>
+          <div class="flex items-end gap-2">
+            <button id="fxSave" type="button" class="flex-1 text-sm font-semibold px-4 py-2.5 rounded-lg border border-line text-slate-200 hover:bg-surface">Save</button>
+            <button id="fxFetch" type="button" class="flex-1 text-sm font-semibold px-4 py-2.5 rounded-lg bg-gradient-to-r from-blue-500 to-indigo-600 text-white hover:from-blue-400 hover:to-indigo-500">Fetch now</button>
+          </div>
+        </div>
+        <p class="px-6 pb-5 text-[11px] text-slate-500 leading-relaxed">
+          Example: the exchange returns &#8358;1,345, add 5 and round up to a multiple of 5 and customers see &#8358;1,350. If the exchange cannot be reached the last rate simply stays.
+          To set it yourself, type a rate in the pricing form below and save: that pauses the daily update until you tick the box again.
+          Exchange APIs give the official bank rate; if you price at the street rate, raise the amount added or set it by hand.
+          Rates by <a class="underline hover:text-slate-300" href="https://www.exchangerate-api.com" target="_blank" rel="noopener">ExchangeRate-API</a>.
+        </p>
       </div>
     </div>
 
@@ -284,6 +329,33 @@ include '../../components/admin/_layout_head.php';
 
 <?php include '../../components/admin/_layout_foot.php'; ?>
 
+<script>
+(function () {
+  const BASE = "<?php echo $domain; ?>server/api/admin_rate.php", CSRF = "<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES); ?>";
+  const $ = id => document.getElementById(id);
+  const ago = s => s === null ? 'never' : s < 90 ? 'just now' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 172800 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' days ago';
+  const n2 = x => Number(x).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  async function call(q, body) {
+    const r = await fetch(BASE + '?action=' + q, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: body ? JSON.stringify(body) : undefined });
+    return r.json().catch(() => ({ success: false, message: 'Unexpected server response.' }));
+  }
+  function render(d) {
+    if (!d.table_ok) { $('fxDetail').innerHTML = 'Run <code>database/006_currency.sql</code> to enable automatic updates.'; $('fxRate').textContent = n2(d.rate); $('fxMode').textContent = 'Not set up'; return; }
+    $('fxRate').textContent = n2(d.rate);
+    const auto = d.mode === 'auto';
+    $('fxMode').textContent = auto ? 'Auto-update ON' : 'Manual rate (auto paused)';
+    $('fxMode').className = 'text-xs font-semibold px-3 py-1.5 rounded-full border ' + (auto ? 'border-emerald-500/30 text-emerald-400 bg-emerald-500/10' : 'border-amber-500/30 text-amber-400 bg-amber-500/10');
+    $('fxAuto').checked = auto; $('fxBuffer').value = d.buffer; $('fxRound').value = d.round;
+    $('fxDetail').innerHTML = d.raw === null ? 'No automatic update has run yet. It runs on its own once a day, or press <b>Fetch now</b>.'
+      : `Last fetched <b class="text-slate-200">${ago(d.fetched_ago)}</b> from ${d.source || 'the exchange'}: &#8358;${n2(d.raw)} + &#8358;${n2(d.buffer)} added, rounded up to a multiple of ${d.round}.`;
+    const e = $('fxError'); e.classList.toggle('hidden', !d.error); e.textContent = d.error || '';
+  }
+  async function refresh() { render(await call('status')); }
+  $('fxSave').onclick = async () => { const r = await call('save', { mode: $('fxAuto').checked ? 'auto' : 'manual', buffer: $('fxBuffer').value, round: $('fxRound').value }); showToast(r.message || 'Saved', r.success ? 'success' : 'error'); render(r); };
+  $('fxFetch').onclick = async () => { $('fxFetch').disabled = true; const r = await call('fetch', {}); showToast(r.message, r.success ? 'success' : 'error'); render(r); $('fxFetch').disabled = false; };
+  refresh();
+})();
+</script>
 <script>
 <?php if (isset($_GET['updated'])): ?>
   showToast("Site settings updated successfully.", "success");

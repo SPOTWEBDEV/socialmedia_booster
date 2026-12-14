@@ -14,7 +14,7 @@ $totalAccounts = 0; $activeNumbers = 0;
 try {
     $uid = (int) $id;
     $totalAccounts = (int) mysqli_fetch_row(mysqli_query($connection, "SELECT COALESCE(SUM(quantity),0) FROM account_orders WHERE user_id=$uid AND status='completed'"))[0];
-    $activeNumbers = (int) mysqli_fetch_row(mysqli_query($connection, "SELECT COUNT(*) FROM virtual_numbers WHERE user_id=$uid AND status='active'"))[0];
+    $activeNumbers = (int) mysqli_fetch_row(mysqli_query($connection, "SELECT COUNT(*) FROM virtual_numbers WHERE user_id=$uid AND status='waiting'"))[0];
 } catch (Throwable $e) { error_log('dashboard marketplace stats: ' . $e->getMessage()); }
 
 $pageTitle    = 'Dashboard';
@@ -45,7 +45,7 @@ include '../../components/client/_user_layout_head.php';
         </div>
         <div>
           <p class="text-xs text-u-muted mb-0.5">Balance</p>
-          <p class="text-lg font-bold text-u-text">$<?php echo number_format($balance, 2); ?></p>
+          <p class="text-lg font-bold text-u-text"><?php echo fmt_money_usd((float) $balance); ?></p>
         </div>
       </div>
 
@@ -85,7 +85,7 @@ include '../../components/client/_user_layout_head.php';
           <i class="bi bi-phone"></i>
         </div>
         <div>
-          <p class="text-xs text-u-muted mb-0.5">Active numbers</p>
+          <p class="text-xs text-u-muted mb-0.5">Numbers waiting</p>
           <p class="text-lg font-bold text-u-text"><?php echo number_format($activeNumbers); ?></p>
         </div>
       </div>
@@ -237,7 +237,7 @@ function renderTable() {
         <span class="block text-sm text-u-text truncate">${order.social_url}</span>
         <span class="block text-xs text-u-muted">${order.created_at}</span>
       </span>
-      <span class="shrink-0 text-sm text-u-text font-medium hidden sm:block">$${Number(order.order_price).toFixed(2)}</span>
+      <span class="shrink-0 text-sm text-u-text font-medium hidden sm:block">${money(order.order_price)}</span>
       <span class="shrink-0 text-xs font-semibold px-2.5 py-1 rounded-full border ${style.classes}">${style.label}</span>
       <i class="bi bi-chevron-right text-u-muted text-xs shrink-0"></i>
     `;

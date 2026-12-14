@@ -141,7 +141,7 @@ function renderOrders(data) {
     card.innerHTML = `
       <div class="px-5 pt-5 pb-3 border-b border-u-line">
         <p class="text-sm font-semibold text-u-text">${item.name}</p>
-        <p class="text-xs text-emerald-600 font-medium mt-1">Rate Per 1000: $${total}</p>
+        <p class="text-xs text-emerald-600 font-medium mt-1">Rate Per 1000: ${money(total)}</p>
       </div>
       <div class="px-5 py-4 flex-1">
         <p class="text-xs font-semibold text-u-muted uppercase tracking-wider mb-1">Category</p>

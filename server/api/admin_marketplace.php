@@ -1,10 +1,11 @@
 <?php
-// Admin-only JSON API: account orders + virtual number rentals. Used by admin/order/.
+ini_set('display_errors', '0');   // keep PHP warnings out of the JSON
+// Admin-only JSON API: account orders + virtual number requests. Used by admin/order/.
 require_once '../connection.php';
 require_once '../marketplace.php';
 require_once '../crypto.php';
 require_once '../sujan.php';
-require_once '../twilio.php';
+require_once '../numbers_lib.php';
 require_once '../paginate.php';
 
 require_admin_json($connection);
@@ -92,35 +93,37 @@ try {
         $where = []; $types = ''; $params = [];
         if ($q !== '') {
             $like = like_arg($q);
-            $c = 'v.phone_number LIKE ? OR u.fullname LIKE ? OR u.email LIKE ?'; $types .= 'sss'; array_push($params, $like, $like, $like);
+            $c = 'v.phone_number LIKE ? OR v.service_name LIKE ? OR v.country_name LIKE ? OR u.fullname LIKE ? OR u.email LIKE ?'; $types .= 'sssss'; array_push($params, $like, $like, $like, $like, $like);
             if (ctype_digit($q)) { $c .= ' OR v.id = ?'; $types .= 'i'; $params[] = (int) $q; }
             $where[] = "($c)";
         }
-        if (in_array($status, ['active', 'expired', 'released'], true)) { $where[] = 'v.status = ?'; $types .= 's'; $params[] = $status; }
+        if (in_array($status, ['waiting', 'received', 'cancelled', 'expired'], true)) { $where[] = 'v.status = ?'; $types .= 's'; $params[] = $status; }
         $w = $where ? ' WHERE ' . implode(' AND ', $where) : '';
         $from  = ' FROM virtual_numbers v LEFT JOIN users u ON u.id = v.user_id';
         $total = db_count($connection, "SELECT COUNT(*)$from$w", $types, $params);
-        $rows  = db_all($connection, "SELECT v.id, v.user_id, v.phone_number, v.country, v.price_usd, v.status, v.expires_at, v.created_at, u.fullname, u.email,
-                                             (SELECT COUNT(*) FROM number_sms m WHERE m.number_id = v.id) AS sms_count,
-                                             (SELECT MAX(received_at) FROM number_sms m WHERE m.number_id = v.id) AS last_sms$from$w ORDER BY v.id DESC LIMIT ? OFFSET ?",
+        // The SMS code itself is deliberately not returned to admins; they only see whether one arrived.
+        $rows  = db_all($connection, "SELECT v.id, v.user_id, v.phone_number, v.country_name, v.service_name, v.cost_raw, v.price_usd, v.status, (v.sms_code IS NOT NULL) AS got_code,
+                                             v.expires_at, v.created_at, u.fullname, u.email$from$w ORDER BY v.id DESC LIMIT ? OFFSET ?",
                         $types . 'ii', array_merge($params, [$per, $off]));
         $out = ['success' => true, 'data' => $rows] + page_meta($total, $page, $per);
         if (api_arg('stats') === '1') {
-            $out['stats'] = db_one($connection, "SELECT COUNT(*) AS total, COALESCE(SUM(status='active'),0) AS active, COALESCE(SUM(price_usd),0) AS revenue,
-                                                        (SELECT COUNT(*) FROM number_sms) AS sms FROM virtual_numbers");
+            $out['stats'] = db_one($connection, "SELECT COUNT(*) AS total, COALESCE(SUM(status='waiting'),0) AS active,
+                                                        COALESCE(SUM(IF(status='received',price_usd,0)),0) AS revenue,
+                                                        COALESCE(SUM(status='received'),0) AS sms FROM virtual_numbers");
         }
         json_out($out);
     }
 
-    case 'release_number': {
+    case 'cancel_number': {   // admin cancel: ask SMS-Man to cancel, then refund the customer once
         csrf_check();
-        $id = (int)($in['id'] ?? 0);
-        $st = $connection->prepare("SELECT twilio_sid FROM virtual_numbers WHERE id=? AND status='active'");
-        $st->bind_param('i', $id); $st->execute();
-        $n = $st->get_result()->fetch_assoc();
-        if (!$n) json_out(['success' => false, 'message' => 'Active number not found.'], 404);
-        (new TwilioClient())->release($n['twilio_sid']);
-        $connection->query("UPDATE virtual_numbers SET status='released' WHERE id=$id");
+        $id  = (int) ($in['id'] ?? 0);
+        $row = db_one($connection, "SELECT id, user_id, request_id, price_usd, status, expires_at FROM virtual_numbers WHERE id = ?", 'i', [$id]);
+        if (!$row || $row['status'] !== 'waiting') json_out(['success' => false, 'message' => 'Only numbers still waiting can be cancelled.'], 404);
+        $sm = new SmsManClient();
+        try { $r = $sm->getSms((int) $row['request_id']); if ($r['code'] !== null) { nl_mark_received($connection, $sm, $row, $r['code']); json_out(['success' => false, 'message' => 'A code already arrived, so it was marked received instead.'], 422); } }
+        catch (SmsManException $e) { /* no code */ }
+        try { $sm->setStatus((int) $row['request_id'], 'reject'); } catch (SmsManException $e) { json_out(['success' => false, 'message' => 'SMS-Man refused to cancel: ' . $e->getMessage()], 422); }
+        nl_refund($connection, $row, 'cancelled');
         json_out(['success' => true]);
     }
 

@@ -55,7 +55,11 @@ try {
             $rows  = db_all($connection,
                 "SELECT user_orders.*, users.fullname FROM user_orders JOIN users ON users.id = user_orders.user$where ORDER BY user_orders.id DESC LIMIT ? OFFSET ?",
                 $types . 'ii', array_merge($params, [$per, $off]));
-            api_json(["success" => true, "data" => attach_live_status($api, $rows)] + page_meta($total, $page, $per));
+            $out = ["success" => true, "data" => attach_live_status($api, $rows)] + page_meta($total, $page, $per);
+            if (api_arg('stats') === '1') {
+                $out['stats'] = db_one($connection, "SELECT COUNT(*) AS total, COALESCE(SUM(CAST(order_price AS DECIMAL(14,4))),0) AS revenue FROM user_orders WHERE user = ?", 'i', [$uid]);
+            }
+            api_json($out);
         }
 
         case 'fetchSingleOrder': {

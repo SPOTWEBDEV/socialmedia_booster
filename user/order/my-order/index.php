@@ -40,7 +40,7 @@ include '../../../components/client/_user_layout_head.php';
         <p id="statActive" class="font-display text-2xl font-semibold text-amber-400">0</p>
       </div>
       <div class="bg-card border border-line rounded-2xl p-5">
-        <p class="text-xs text-slate-500 mb-1">Total revenue</p>
+        <p class="text-xs text-slate-500 mb-1">Total spent</p>
         <p id="statRevenue" class="font-display text-2xl font-semibold text-blue-400">$0.00</p>
       </div>
     </div>
@@ -121,16 +121,16 @@ include '../../../components/client/_user_layout_head.php';
     <!-- ===== Numbers tab ===== -->
     <div id="tab-numbers" class="hidden">
       <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <p class="text-sm text-u-muted">Your virtual number rentals from the last day and all active ones.</p>
-        <a href="<?php echo $domain; ?>user/numbers/" class="inline-flex items-center gap-2 bg-gradient-to-r from-blue-500 to-indigo-600 text-white text-sm font-semibold px-4 py-2 rounded-xl"><i class="bi bi-plus-lg"></i> Rent a number</a>
+        <p class="text-sm text-u-muted">Numbers you have requested. Open one to see its code.</p>
+        <a href="<?php echo $domain; ?>user/numbers/" class="inline-flex items-center gap-2 bg-gradient-to-r from-blue-500 to-indigo-600 text-white text-sm font-semibold px-4 py-2 rounded-xl"><i class="bi bi-plus-lg"></i> Get a number</a>
       </div>
       <section class="bg-u-card border border-u-line rounded-2xl overflow-hidden">
         <div class="overflow-x-auto"><table class="w-full text-sm">
           <thead><tr class="border-b border-u-line text-left text-xs uppercase tracking-wider text-u-muted">
-            <th class="px-5 py-3 font-medium">Number</th><th class="px-3 py-3 font-medium">Country</th><th class="px-3 py-3 font-medium">Status</th>
-            <th class="px-3 py-3 font-medium">Expires</th><th class="px-3 py-3 font-medium text-right">Action</th></tr></thead>
+            <th class="px-5 py-3 font-medium">Number</th><th class="px-3 py-3 font-medium">Service</th><th class="px-3 py-3 font-medium">Status</th>
+            <th class="px-3 py-3 font-medium">Paid</th><th class="px-3 py-3 font-medium text-right">Action</th></tr></thead>
           <tbody id="numBody" class="divide-y divide-u-line"></tbody></table></div>
-        <p id="numEmpty" class="hidden px-6 py-12 text-center text-sm text-u-muted">No number rentals yet.</p>
+        <p id="numEmpty" class="hidden px-6 py-12 text-center text-sm text-u-muted">No numbers yet.</p>
       </section>
     </div>
   </main>
@@ -208,7 +208,7 @@ const domain = "<?php echo $domain ?>";
 
 let orders = [];
 let filteredOrders = [];
-let pgTotal = 0;
+let pgTotal = 0, userSpent = 0;
 const pg = { page: 1 };
 const pager = Pager.create({ target: 'rowCount', mount: 'before', theme: 'light', onChange: p => { pg.page = p; loadOrders(); } });
 
@@ -220,6 +220,7 @@ function loadOrders() {
   formData.append("action", "fetchUserOrders");
   formData.append("page", pg.page);
   formData.append("per_page", 20);
+  formData.append("stats", 1);
   formData.append("q", document.getElementById("searchInput").value.trim());
 
   fetch(domain + "server/api/orders.php", { method: "POST", body: formData })
@@ -229,6 +230,7 @@ function loadOrders() {
         orders = data.data;
         filteredOrders = orders;
         pgTotal = data.total;
+        if (data.stats) userSpent = parseFloat(data.stats.revenue) || 0;
         pager.update(data);
         updateStats();
         applySort();
@@ -244,8 +246,7 @@ function updateStats() {
   document.getElementById("statTotal").textContent = pgTotal.toLocaleString();
   document.getElementById("statCompleted").textContent = orders.filter(o => (o.status || '').toLowerCase() === 'completed').length;
   document.getElementById("statActive").textContent = orders.filter(o => ['processing', 'pending'].includes((o.status || '').toLowerCase())).length;
-  const revenue = orders.reduce((sum, o) => sum + (parseFloat(o.order_price) || 0), 0);
-  document.getElementById("statRevenue").textContent = '$' + revenue.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  document.getElementById("statRevenue").textContent = fmtMoney(userSpent);
 }
 
 function statusMeta(status) {
@@ -265,8 +266,7 @@ function escapeHtml(str) {
 }
 
 function fmtMoney(n) {
-  const num = parseFloat(n) || 0;
-  return '$' + num.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  return money(parseFloat(n) || 0);   // follows the customer's display currency (NGN or USD)
 }
 
 // ===================================================
@@ -428,7 +428,7 @@ loadOrders();
   const loaded = {};
   const badgeCls = s => ({completed:'bg-emerald-50 text-emerald-600', active:'bg-emerald-50 text-emerald-600',
     pending:'bg-amber-50 text-amber-600', review:'bg-amber-50 text-amber-600',
-    failed:'bg-rose-50 text-rose-600', expired:'bg-slate-100 text-slate-500', released:'bg-slate-100 text-slate-500'}[s] || 'bg-slate-100 text-slate-500');
+    failed:'bg-rose-50 text-rose-600', expired:'bg-slate-100 text-slate-500', released:'bg-slate-100 text-slate-500', waiting:'bg-amber-50 text-amber-600', received:'bg-emerald-50 text-emerald-600', cancelled:'bg-slate-100 text-slate-500'}[s] || 'bg-slate-100 text-slate-500');
   const pill = s => `<span class="inline-flex text-xs px-2 py-1 rounded-full ${badgeCls(s)}">${esc(s)}</span>`;
 
   function showTab(t) {
@@ -490,34 +490,30 @@ loadOrders();
     } catch (e) { openP2('Account order #' + id, 'Error', `<p class="text-sm text-rose-600">${esc(e.message)}</p>`); }
   }
 
+  const numPg = { page: 1 };
+  const numPager = Pager.create({ target: 'numEmpty', mount: 'before', theme: 'light', onChange: p => { numPg.page = p; loadNumbers(); } });
   async function loadNumbers() {
-    const body = document.getElementById('numBody');
+    const body = document.getElementById('numBody'); body.innerHTML = '';
     try {
-      const r = await mpApi('numbers.php?action=mine');
+      const r = await mpApi('numbers.php?action=mine&page=' + numPg.page);
+      numPager.update(r);
       document.getElementById('numEmpty').classList.toggle('hidden', r.data.length > 0);
       r.data.forEach(n => {
         const tr = document.createElement('tr'); tr.className = 'hover:bg-u-surface/60 cursor-pointer';
-        tr.innerHTML = `<td class="px-5 py-3 font-mono text-u-text">${esc(n.phone_number)}</td><td class="px-3 py-3 text-u-text">${esc(n.country)}</td>
-          <td class="px-3 py-3">${pill(n.status)}</td><td class="px-3 py-3 font-mono text-u-muted text-xs">${esc(n.expires_at)}</td>
-          <td class="px-3 py-3 text-right"><span class="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-u-line text-u-muted"><i class="bi bi-chat-text"></i> Messages</span></td>`;
+        tr.innerHTML = `<td class="px-5 py-3 font-mono text-u-text">+${esc(n.phone_number)}<div class="text-[11px] text-u-muted">${esc(n.created_at)}</div></td>
+          <td class="px-3 py-3"><div class="flex items-center gap-2">${platformIcon(n.service_name, 30)}<span class="text-u-text">${esc(n.service_name)}</span></div><div class="text-[11px] text-u-muted">${esc(n.country_name)}</div></td>
+          <td class="px-3 py-3">${pill(n.status)}</td><td class="px-3 py-3 font-mono text-u-text">${usd(n.price_usd)}</td>
+          <td class="px-3 py-3 text-right"><span class="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-u-line text-u-muted"><i class="bi bi-chat-text"></i> View</span></td>`;
         tr.onclick = () => showNumber(n); body.appendChild(tr);
       });
     } catch (e) { mpToast(e.message, false); }
   }
-  async function showNumber(n) {
-    openP2('Rental #' + n.id, n.phone_number, '<p class="text-sm text-u-muted">Loading messages…</p>');
-    try {
-      const m = await mpApi('numbers.php?action=messages&number_id=' + n.id);
-      let h = kv('Status', pill(n.status)) + kv('Country', esc(n.country)) + kv('Expires', esc(n.expires_at));
-      h += '<p class="text-xs font-semibold uppercase tracking-wider text-u-muted mt-5 mb-2">Messages</p>';
-      h += m.data.length ? m.data.map(x => { const code = (x.body.match(/\b\d{4,8}\b/) || [''])[0];
-        return `<div class="border border-u-line rounded-xl p-3 mb-2"><div class="flex items-center justify-between gap-2 mb-1"><span class="text-xs text-u-muted">${esc(x.from_number)} · ${esc(x.received_at)}</span>
-        ${code ? `<button class="text-xs font-mono font-semibold px-2 py-1 rounded-md bg-blue-50 text-blue-600" onclick="mpCopy('${code}')">${code}</button>` : ''}</div>
-        <p class="text-sm text-u-text break-words">${esc(x.body)}</p></div>`; }).join('')
-        : '<p class="text-sm text-u-muted">No messages received yet.</p>';
-      if (n.status === 'active') h += `<a href="${MP.base}user/numbers/" class="inline-flex mt-3 text-sm font-semibold text-blue-600">Open live inbox</a>`;
-      openP2('Rental #' + n.id, n.phone_number, h);
-    } catch (e) { openP2('Rental #' + n.id, n.phone_number, `<p class="text-sm text-rose-600">${esc(e.message)}</p>`); }
+  function showNumber(n) {
+    let h = kv('Status', pill(n.status)) + kv('Service', esc(n.service_name)) + kv('Country', esc(n.country_name)) + kv('Paid', usd(n.price_usd)) + kv('Requested', esc(n.created_at));
+    if (n.sms_code) h += `<div class="flex items-center justify-between gap-3 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 mt-4"><span class="font-mono text-2xl font-bold tracking-widest text-emerald-700">${esc(n.sms_code)}</span><button class="text-xs font-semibold px-3 py-1.5 rounded-lg border border-emerald-300 text-emerald-700" onclick="mpCopy('${esc(n.sms_code)}')">Copy</button></div>`;
+    else if (n.status === 'waiting') h += `<p class="text-sm text-u-muted mt-4">Still waiting for the SMS.</p><a href="${MP.base}user/numbers/" class="inline-flex mt-2 text-sm font-semibold text-blue-600">Open the live page</a>`;
+    else h += '<p class="text-sm text-u-muted mt-4">No code arrived for this number and your wallet was refunded.</p>';
+    openP2('Number #' + n.id, '+' + n.phone_number, h);
   }
 
   const want = new URLSearchParams(location.search).get('tab');
