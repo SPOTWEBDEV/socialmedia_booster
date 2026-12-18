@@ -6,6 +6,8 @@
 //  * Once a day the rate is fetched from an exchange-rate API, a margin is added (buffer + rounding up), and it is saved.
 //    If every source fails, the existing rate simply stays. An admin can edit it by hand, which pauses the daily update.
 
+require_once __DIR__ . '/logger.php';
+
 if (!function_exists('env_num')) {
     function env_num(string $key, float $default): float {
         $v = $_ENV[$key] ?? '';
@@ -73,10 +75,10 @@ function fx_fetch_raw(): array {
         $ch = curl_init($url);
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 3, CURLOPT_TIMEOUT => 5, CURLOPT_FOLLOWLOCATION => true, CURLOPT_HTTPHEADER => ['Accept: application/json']]);
         $res = curl_exec($ch); $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE); $err = curl_error($ch); curl_close($ch);
-        if ($res === false || $code !== 200) { $errors[] = "$name: " . ($err ?: "HTTP $code"); continue; }
+        if ($res === false || $code !== 200) { $errors[] = "$name: " . ($err ?: "HTTP $code"); app_log('warning', 'currency', "Exchange source failed: $name", ['url' => $url, 'http' => $code, 'curl_error' => $err, 'body' => substr((string) $res, 0, 500)]); continue; }
         $j = json_decode($res, true);
         $v = is_array($j) ? $extract($j) : null;
-        if (!is_numeric($v) || (float) $v < 100 || (float) $v > 50000) { $errors[] = "$name: unusable answer"; continue; }   // sanity range: ignore garbage
+        if (!is_numeric($v) || (float) $v < 100 || (float) $v > 50000) { $errors[] = "$name: unusable answer"; app_log('warning', 'currency', "Exchange source gave an unusable rate: $name", ['url' => $url, 'value' => is_scalar($v) ? $v : gettype($v), 'body' => substr($res, 0, 500)]); continue; }   // sanity range: ignore garbage
         return ['rate' => (float) $v, 'source' => $name];
     }
     throw new RuntimeException(implode('; ', $errors));
@@ -98,7 +100,7 @@ function fx_refresh(mysqli $c, bool $force = false): array {
         try { $raw = fx_fetch_raw(); }
         catch (Throwable $e) {
             fx_set($c, ['fx_error' => $e->getMessage()]);
-            error_log('fx refresh failed: ' . $e->getMessage());
+            app_log('error', 'currency', 'Rate update failed, keeping the current rate: ' . $e->getMessage(), ['forced' => $force]);
             return ['ok' => false, 'message' => 'Could not fetch a new rate, so the current rate stays. (' . $e->getMessage() . ')'];
         }
         $final = fx_apply_margin($raw['rate'], (float) $s['fx_buffer'], (float) $s['fx_round']);
@@ -114,9 +116,10 @@ function fx_refresh(mysqli $c, bool $force = false): array {
         $v = number_format($final, 2, '.', '');
         $st->bind_param('s', $v); $st->execute();
         fx_set($c, ['fx_raw' => $raw['rate'], 'fx_source' => $raw['source'], 'fx_fetched_at' => time(), 'fx_error' => '']);
+        app_log('info', 'currency', sprintf('Rate updated: fetched %s + %s buffer, rounded to %s', $raw['rate'], $s['fx_buffer'], number_format($final, 2)), ['source' => $raw['source'], 'old_rate' => $old, 'new_rate' => $final, 'forced' => $force]);
         return ['ok' => true, 'message' => 'Rate updated.', 'rate' => $final, 'raw' => $raw['rate'], 'source' => $raw['source']];
     } catch (Throwable $e) {
-        error_log('fx refresh error: ' . $e->getMessage());
+        app_log_exception($e, 'currency', ['stage' => 'fx_refresh']);
         return ['ok' => false, 'message' => 'Rate update failed. The current rate stays.'];
     } finally { flock($lock, LOCK_UN); fclose($lock); }
 }
@@ -130,6 +133,23 @@ function fx_maybe_refresh(mysqli $c): ?float {
         $r = fx_refresh($c, false);
         return !empty($r['rate']) ? (float) $r['rate'] : null;
     } catch (Throwable $e) { return null; }
+}
+
+/* ------------------------------------------------------------------ profit settings ------------------------------------------------------------------ */
+/** A saved gain_* setting (Admin Dashboard), or null if none was saved. */
+function app_setting(string $key): ?string {
+    static $all = null;
+    if ($all === null) {
+        $all = []; global $connection;
+        try { $r = $connection->query("SELECT k, v FROM app_settings WHERE k LIKE 'gain\\_%'"); if ($r) while ($row = $r->fetch_assoc()) $all[$row['k']] = (string) $row['v']; }
+        catch (Throwable $e) { /* table missing: .env is used */ }
+    }
+    return $all[$key] ?? null;
+}
+/** Saved value if there is one, otherwise the .env value, otherwise the default. */
+function gain_setting(string $key, string $envKey, float $default): float {
+    $v = app_setting($key);
+    return ($v !== null && is_numeric($v)) ? (float) $v : env_num($envKey, $default);
 }
 
 /* ------------------------------------------------------------------ pricing helpers ------------------------------------------------------------------ */

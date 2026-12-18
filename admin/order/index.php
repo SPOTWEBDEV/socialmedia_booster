@@ -25,8 +25,19 @@ include '../../components/admin/_layout_head.php';
       <p class="text-sm text-slate-400">Boost, account and virtual number orders, newest first.</p>
     </div>
 
+    <details class="mb-6 bg-card border border-line rounded-2xl">
+      <summary class="cursor-pointer px-5 py-3 text-sm text-slate-300 flex items-center gap-2"><i class="bi bi-calculator text-blue-400"></i> How is the gain calculated?</summary>
+      <div class="px-5 pb-5 text-sm text-slate-400 space-y-2.5 leading-relaxed">
+        <p><b class="text-slate-200">Gain = what the customer paid &minus; what the supplier charged us.</b> It is worked out once, when the order is placed, and saved in <b class="text-slate-200">naira and dollars together</b> with that day's rate. It is never converted again, so a later change in the exchange rate cannot change an old order. A <b class="text-slate-200">~</b> means an estimate for an order placed before gain was tracked (dollars exact, naira at the back-fill rate).</p>
+        <p><b class="text-slate-200">Boosting:</b> customer price = provider price + (quantity &divide; 1,000 &times; <i>Site order price</i>). The Site order price is in <b class="text-slate-200">US dollars per 1,000 units</b> (set on the dashboard). The gain is that site fee.</p>
+        <p><b class="text-slate-200">Accounts:</b> customer price = the supplier's naira price + your markup %, rounded up to the next &#8358;10. The gain is price &minus; supplier cost, exact in naira.</p>
+        <p><b class="text-slate-200">Virtual numbers:</b> customer price = SMS-Man's price (in dollars) + your markup %, never below the minimum price, rounded up to the next &#8358;10. A number only earns its gain when the code arrives; cancelled and expired numbers are refunded and earn nothing.</p>
+        <p class="text-xs text-slate-500">The totals on the cards add up these stored figures. Full write-up: <code>docs/HOW_PROFIT_WORKS.md</code>.</p>
+      </div>
+    </details>
+
     <!-- Summary strip -->
-    <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
+    <div class="grid grid-cols-2 sm:grid-cols-5 gap-4 mb-6">
       <div class="bg-card border border-line rounded-2xl p-5">
         <p class="text-xs text-slate-500 mb-1">Total orders</p>
         <p id="statTotal" class="font-display text-2xl font-semibold text-white">0</p>
@@ -42,6 +53,11 @@ include '../../components/admin/_layout_head.php';
       <div class="bg-card border border-line rounded-2xl p-5">
         <p class="text-xs text-slate-500 mb-1">Total revenue</p>
         <p id="statRevenue" class="font-display text-2xl font-semibold text-blue-400">$0.00</p>
+      </div>
+      <div class="bg-card border border-line rounded-2xl p-5">
+        <p class="text-xs text-slate-500 mb-1">Total gain (stored)</p>
+        <p id="statGain" class="font-display text-2xl font-semibold text-emerald-400">&#8358;0</p>
+        <p id="statGainUsd" class="text-xs text-slate-500 font-mono mt-0.5">$0.00</p>
       </div>
     </div>
 
@@ -79,6 +95,7 @@ include '../../components/admin/_layout_head.php';
               <th class="px-3 py-3 font-medium">Link / Customer</th>
               <th class="px-3 py-3 font-medium">Status</th>
               <th class="px-3 py-3 font-medium">Amount paid</th>
+              <th class="px-3 py-3 font-medium">Gain</th>
               <th class="px-3 py-3 font-medium text-right">Action</th>
             </tr>
           </thead>
@@ -112,8 +129,8 @@ include '../../components/admin/_layout_head.php';
       <div class="grid grid-cols-2 sm:grid-cols-5 gap-4 mb-6">
         <div class="bg-card border border-line rounded-2xl p-5"><p class="text-xs text-slate-500 mb-1">Orders</p><p id="aStatTotal" class="font-display text-2xl font-semibold text-white">0</p></div>
         <div class="bg-card border border-line rounded-2xl p-5"><p class="text-xs text-slate-500 mb-1">Revenue</p><p id="aStatRev" class="font-display text-2xl font-semibold text-blue-400">$0.00</p></div>
-        <div class="bg-card border border-line rounded-2xl p-5"><p class="text-xs text-slate-500 mb-1">Supplier cost (est.)</p><p id="aStatCost" class="font-display text-2xl font-semibold text-slate-300">$0.00</p></div>
-        <div class="bg-card border border-line rounded-2xl p-5"><p class="text-xs text-slate-500 mb-1">Profit (est.)</p><p id="aStatProfit" class="font-display text-2xl font-semibold text-emerald-400">$0.00</p></div>
+        <div class="bg-card border border-line rounded-2xl p-5"><p class="text-xs text-slate-500 mb-1">Supplier cost (stored)</p><p id="aStatCost" class="font-display text-2xl font-semibold text-slate-300">$0.00</p></div>
+        <div class="bg-card border border-line rounded-2xl p-5"><p class="text-xs text-slate-500 mb-1">Total gain (stored)</p><p id="aStatProfit" class="font-display text-2xl font-semibold text-emerald-400">&#8358;0</p><p id="aStatProfitUsd" class="text-xs text-slate-500 font-mono mt-0.5">$0.00</p></div>
         <div class="bg-card border border-line rounded-2xl p-5"><p class="text-xs text-slate-500 mb-1">Needs review</p><p id="aStatReview" class="font-display text-2xl font-semibold text-amber-400">0</p></div>
       </div>
       <section class="bg-card border border-line rounded-2xl overflow-hidden">
@@ -124,7 +141,7 @@ include '../../components/admin/_layout_head.php';
         <div class="overflow-x-auto scrollbar-thin"><table class="w-full text-sm">
           <thead><tr class="border-b border-line text-left text-xs uppercase tracking-wider text-slate-500">
             <th class="px-5 py-3 font-medium font-mono">#</th><th class="px-3 py-3 font-medium">Customer</th><th class="px-3 py-3 font-medium">Product</th><th class="px-3 py-3 font-medium">Qty</th>
-            <th class="px-3 py-3 font-medium">Paid / Cost</th><th class="px-3 py-3 font-medium">Status</th><th class="px-3 py-3 font-medium text-right">Action</th></tr></thead>
+            <th class="px-3 py-3 font-medium">Paid / Cost</th><th class="px-3 py-3 font-medium">Gain</th><th class="px-3 py-3 font-medium">Status</th><th class="px-3 py-3 font-medium text-right">Action</th></tr></thead>
           <tbody id="aBody" class="divide-y divide-line"></tbody></table></div>
         <p id="aEmpty" class="hidden px-6 py-12 text-center text-sm text-slate-500">No account orders.</p>
       </section>
@@ -132,11 +149,12 @@ include '../../components/admin/_layout_head.php';
 
     <!-- ===== Numbers tab ===== -->
     <div id="tab-numbers" class="hidden">
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-4 mb-6">
         <div class="bg-card border border-line rounded-2xl p-5"><p class="text-xs text-slate-500 mb-1">Numbers requested</p><p id="nStatTotal" class="font-display text-2xl font-semibold text-white">0</p></div>
         <div class="bg-card border border-line rounded-2xl p-5"><p class="text-xs text-slate-500 mb-1">Waiting for SMS</p><p id="nStatActive" class="font-display text-2xl font-semibold text-emerald-400">0</p></div>
         <div class="bg-card border border-line rounded-2xl p-5"><p class="text-xs text-slate-500 mb-1">Revenue</p><p id="nStatRev" class="font-display text-2xl font-semibold text-blue-400">$0.00</p></div>
         <div class="bg-card border border-line rounded-2xl p-5"><p class="text-xs text-slate-500 mb-1">Codes delivered</p><p id="nStatSms" class="font-display text-2xl font-semibold text-slate-300">0</p></div>
+        <div class="bg-card border border-line rounded-2xl p-5"><p class="text-xs text-slate-500 mb-1">Total gain (stored)</p><p id="nStatGain" class="font-display text-2xl font-semibold text-emerald-400">&#8358;0</p><p id="nStatGainUsd" class="text-xs text-slate-500 font-mono mt-0.5">$0.00</p></div>
       </div>
       <section class="bg-card border border-line rounded-2xl overflow-hidden">
         <div class="p-5 border-b border-line flex flex-wrap gap-3">
@@ -145,7 +163,7 @@ include '../../components/admin/_layout_head.php';
         </div>
         <div class="overflow-x-auto scrollbar-thin"><table class="w-full text-sm">
           <thead><tr class="border-b border-line text-left text-xs uppercase tracking-wider text-slate-500">
-            <th class="px-5 py-3 font-medium font-mono">#</th><th class="px-3 py-3 font-medium">Customer</th><th class="px-3 py-3 font-medium">Number / service</th><th class="px-3 py-3 font-medium">Paid / cost</th>
+            <th class="px-5 py-3 font-medium font-mono">#</th><th class="px-3 py-3 font-medium">Customer</th><th class="px-3 py-3 font-medium">Number / service</th><th class="px-3 py-3 font-medium">Paid / cost</th><th class="px-3 py-3 font-medium">Gain</th>
             <th class="px-3 py-3 font-medium">Status</th><th class="px-3 py-3 font-medium">Code</th><th class="px-3 py-3 font-medium text-right">Action</th></tr></thead>
           <tbody id="nBody" class="divide-y divide-line"></tbody></table></div>
         <p id="nEmpty" class="hidden px-6 py-12 text-center text-sm text-slate-500">No numbers yet.</p>
@@ -277,6 +295,7 @@ function updateStats() {
   document.getElementById("statCompleted").textContent = orders.filter(o => (o.status || '').toLowerCase() === 'completed').length;
   document.getElementById("statActive").textContent = orders.filter(o => ['processing', 'pending'].includes((o.status || '').toLowerCase())).length;
   document.getElementById("statRevenue").textContent = '$' + (parseFloat(st.revenue) || 0).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  setGain("statGain", st.gain_ngn || 0, st.gain_usd || 0);
 }
 
 function statusMeta(status) {
@@ -337,6 +356,7 @@ function renderTable() {
         <div class="text-slate-200 font-mono">${fmtMoney(order.order_price)}</div>
         <div class="text-xs text-slate-500 font-mono">${escapeHtml(order.created_at)}</div>
       </td>
+      <td class="px-3 py-3">${gainHtml(order.gain_ngn, order.gain_usd, order.gain_estimated)}</td>
       <td class="px-3 py-3 text-right">
         <button class="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-line text-slate-300 hover:bg-surface hover:text-white transition">
           <i class="bi bi-eye"></i> View
@@ -496,7 +516,9 @@ loadOrders();
     const rows = accData;   // already filtered and paged by the server
     const rev = +aStats.revenue || 0, cost = +aStats.cost_usd || 0;
     document.getElementById('aStatTotal').textContent = (+aStats.orders || 0).toLocaleString(); document.getElementById('aStatRev').textContent = usd(rev);
-    document.getElementById('aStatCost').textContent = usd(cost); document.getElementById('aStatProfit').textContent = usd(rev - cost);
+    document.getElementById('aStatCost').textContent = usd(cost);
+    if (aStats.gain_ngn !== undefined) setGain('aStatProfit', aStats.gain_ngn, aStats.gain_usd);
+    else { document.getElementById('aStatProfit').textContent = usd(rev - cost) + ' (est.)'; document.getElementById('aStatProfitUsd').textContent = 'run migration 007'; }
     document.getElementById('aStatReview').textContent = (+aStats.review || 0).toLocaleString();
     document.getElementById('aEmpty').classList.toggle('hidden', rows.length > 0);
     const body = document.getElementById('aBody'); body.innerHTML = '';
@@ -506,6 +528,7 @@ loadOrders();
         <td class="px-3 py-3"><div class="flex items-center gap-2">${platformIcon(r.platform, 30)}<span class="text-slate-200">${esc(r.product_name)}</span></div></td>
         <td class="px-3 py-3 text-slate-300">${r.quantity}</td>
         <td class="px-3 py-3 font-mono"><div class="text-slate-200">${usd(r.price_usd)}</div><div class="text-xs text-slate-500">cost ${usd(r.cost_usd)}</div></td>
+        <td class="px-3 py-3">${r.status === 'completed' ? gainHtml(r.gain_ngn, r.gain_usd, r.gain_estimated) : '<span class="text-slate-600">&mdash;</span>'}</td>
         <td class="px-3 py-3">${pill(r.status)}</td>
         <td class="px-3 py-3 text-right"><span class="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-line text-slate-400"><i class="bi bi-eye"></i> View</span></td>`;
       tr.onclick = () => showAccount(r.id); body.appendChild(tr);
@@ -545,6 +568,7 @@ loadOrders();
     document.getElementById('nStatActive').textContent = (+nStats.active || 0).toLocaleString();
     document.getElementById('nStatRev').textContent = usd(+nStats.revenue || 0);
     document.getElementById('nStatSms').textContent = (+nStats.sms || 0).toLocaleString();
+    setGain('nStatGain', nStats.gain_ngn || 0, nStats.gain_usd || 0);
     document.getElementById('nEmpty').classList.toggle('hidden', rows.length > 0);
     const body = document.getElementById('nBody'); body.innerHTML = '';
     rows.forEach(r => {
@@ -552,6 +576,7 @@ loadOrders();
       tr.innerHTML = `<td class="px-5 py-3 font-mono text-slate-500">#${r.id}<div class="text-[11px]">${esc(r.created_at)}</div></td><td class="px-3 py-3">${who(r)}</td>
         <td class="px-3 py-3"><div class="font-mono text-slate-200">+${esc(r.phone_number)}</div><div class="text-xs text-slate-500">${esc(r.service_name)} · ${esc(r.country_name)}</div></td>
         <td class="px-3 py-3 font-mono"><div class="text-slate-200">${usd(r.price_usd)}</div><div class="text-xs text-slate-500">cost ${Number(r.cost_raw).toFixed(2)}</div></td>
+        <td class="px-3 py-3">${r.status === 'received' ? gainHtml(r.gain_ngn, r.gain_usd, r.gain_estimated) : '<span class="text-slate-600">&mdash;</span>'}</td>
         <td class="px-3 py-3">${pill(r.status)}<div class="text-[11px] text-slate-500 font-mono mt-1">${esc(r.expires_at)}</div></td>
         <td class="px-3 py-3 text-slate-300">${+r.got_code ? '<span class="text-emerald-400">Delivered</span>' : '<span class="text-slate-500">None</span>'}</td>
         <td class="px-3 py-3 text-right">${r.status === 'waiting' ? '<button class="rel text-xs px-3 py-1.5 rounded-lg border border-line text-rose-400 hover:bg-rose-500/10">Cancel &amp; refund</button>' : ''}</td>`;

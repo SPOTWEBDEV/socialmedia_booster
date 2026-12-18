@@ -16,6 +16,7 @@ header('Content-Type: application/json');
 require_once '../connection.php';
 require_once '../paginate.php';
 require_once '../controller/boosting.php';
+require_once '../profit.php';
 
 $api = new Api($api_key);
 
@@ -42,7 +43,8 @@ try {
                 $types . 'ii', array_merge($params, [$per, $off]));
             $out = ["success" => true, "data" => attach_live_status($api, $rows)] + page_meta($total, $page, $per);
             if (api_arg('stats') === '1') {
-                $out['stats'] = db_one($connection, "SELECT COUNT(*) AS total, COALESCE(SUM(CAST(order_price AS DECIMAL(14,2))),0) AS revenue FROM user_orders");
+                $g = profit_has_columns($connection, 'user_orders') ? ", COALESCE(SUM(gain_usd),0) AS gain_usd, COALESCE(SUM(gain_ngn),0) AS gain_ngn" : '';
+                $out['stats'] = db_one($connection, "SELECT COUNT(*) AS total, COALESCE(SUM(CAST(order_price AS DECIMAL(14,2))),0) AS revenue$g FROM user_orders");
             }
             api_json($out);
         }
@@ -55,7 +57,7 @@ try {
             $rows  = db_all($connection,
                 "SELECT user_orders.*, users.fullname FROM user_orders JOIN users ON users.id = user_orders.user$where ORDER BY user_orders.id DESC LIMIT ? OFFSET ?",
                 $types . 'ii', array_merge($params, [$per, $off]));
-            $out = ["success" => true, "data" => attach_live_status($api, $rows)] + page_meta($total, $page, $per);
+            $out = ["success" => true, "data" => strip_private_fields(attach_live_status($api, $rows))] + page_meta($total, $page, $per);
             if (api_arg('stats') === '1') {
                 $out['stats'] = db_one($connection, "SELECT COUNT(*) AS total, COALESCE(SUM(CAST(order_price AS DECIMAL(14,4))),0) AS revenue FROM user_orders WHERE user = ?", 'i', [$uid]);
             }
@@ -70,6 +72,7 @@ try {
             } elseif (!$order && !api_is_admin($connection)) {
                 api_require_user();
             }
+            if ($order && !api_is_admin($connection)) $order = strip_private_fields([$order])[0];
             api_json(["success" => true, "data" => $order]);
         }
 
@@ -91,7 +94,7 @@ try {
             api_json(["success" => false, "message" => "Invalid action: " . $action], 400);
     }
 } catch (Throwable $e) {
-    error_log('orders api: ' . $e->getMessage());
+    app_log_exception($e, 'orders', ['action' => $action ?? null]);
     api_json(["success" => false, "message" => "Could not load orders. Please try again."], 500);
 }
 
@@ -113,6 +116,13 @@ function order_filters(string $q, ?int $userId): array
 }
 
 /** One provider call for the whole page, then the same field mapping as before. */
+/** Margin fields that only the admin may see. Removed from everything a customer can fetch. */
+function strip_private_fields(array $rows): array
+{
+    foreach ($rows as &$r) unset($r['sub_price'], $r['cost_usd'], $r['gain_usd'], $r['gain_ngn'], $r['rate_used'], $r['gain_estimated']);
+    return $rows;
+}
+
 function attach_live_status(Api $api, array $rows): array
 {
     $ids = [];
@@ -126,7 +136,7 @@ function attach_live_status(Api $api, array $rows): array
             if (count($ids) === 1 && isset($res['status'])) $res = [$ids[0] => $res];   // some panels answer a single id flat
             foreach ($res as $oid => $st) $map[(string) $oid] = (array) $st;
         } catch (Throwable $e) {
-            error_log('multiStatus failed: ' . $e->getMessage());
+            app_log_exception($e, 'boosting', ['stage' => 'multiStatus', 'order_ids' => array_slice($ids, 0, 50)], 'warning');
         }
     }
 
@@ -150,7 +160,7 @@ function updateOrder($connection, $id, $status, $remains)
         $stmt->bind_param("sii", $status, $remains, $id);
         return $stmt->execute();
     } catch (Throwable $e) {
-        error_log('updateOrder failed: ' . $e->getMessage());
+        app_log_exception($e, 'orders', ['stage' => 'updateOrder', 'order' => $id]);
         return false;
     }
 }

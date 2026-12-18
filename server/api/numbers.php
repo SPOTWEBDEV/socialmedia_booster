@@ -5,26 +5,30 @@ require_once '../connection.php';
 require_once '../marketplace.php';
 require_once '../paginate.php';
 require_once '../numbers_lib.php';
+require_once '../profit.php';
 
-$uid    = require_user_json($connection);
 $action = $_GET['action'] ?? '';
+$uid    = ($action === 'debug') ? 0 : require_user_json($connection);   // 'debug' is admin-only and checked inside
 $in     = json_decode(file_get_contents('php://input'), true) ?: [];
 $sm     = new SmsManClient();
 
 function nl_friendly(SmsManException $e): string {
-    switch ($e->errorCode) {
-        case 'no_numbers':    return 'No numbers are available for this service right now. Try another country.';
-        case 'balance_empty': case 'wrong_token': error_log('SMS-Man account problem: ' . $e->getMessage());
-                              return 'Virtual numbers are temporarily unavailable. Please try again later.';
-        default:              return $e->definite ? $e->getMessage() : 'The number provider is slow right now. Please try again.';
+    $code = strtolower((string) $e->errorCode); $msg = strtolower($e->getMessage());
+    print_r(['code' => $code, 'msg' => $msg , 'e' => $e] , true);   // for debugging
+    if ($code === 'wrong_token' || strpos($msg, 'token') !== false || strpos($msg, 'balance') !== false || strpos($msg, 'money') !== false || strpos($msg, 'fund') !== false) {
+        app_log('error', 'numbers', 'SMS-Man account problem (our key or balance): ' . $e->getMessage(), ['error_code' => $e->errorCode]);   // never shown to customers
+        return 'Virtual numbers are temporarily unavailable. Please try again later.';
     }
+    if (strpos($code . $msg, 'no_numbers') !== false || strpos($msg, 'no numbers') !== false || strpos($msg, 'not available') !== false)
+        return 'No numbers are available for this service right now. Try another country.';
+    return $e->definite ? ($e->getMessage() ?: 'The provider refused this request.') : 'The number provider is slow right now. Please try again.';
 }
 function nl_row_out(array $r): array {
     return ['id' => (int) $r['id'], 'phone_number' => $r['phone_number'], 'country_name' => $r['country_name'], 'service_name' => $r['service_name'],
             'price_usd' => $r['price_usd'], 'status' => $r['status'], 'sms_code' => $r['sms_code'], 'created_at' => $r['created_at'],
             'seconds_left' => (int) ($r['seconds_left'] ?? 0)];
 }
-const NL_COLS = "id, user_id, request_id, phone_number, country_name, service_name, price_usd, status, sms_code, expires_at, created_at, GREATEST(0, TIMESTAMPDIFF(SECOND, NOW(), expires_at)) AS seconds_left";
+const NL_COLS = "id, user_id, request_id, phone_number, country_name, service_name, price_usd, status, sms_code, expires_at, created_at, GREATEST(0, TIMESTAMPDIFF(SECOND, NOW(), expires_at)) AS seconds_left, (expires_at <= NOW()) AS is_expired";
 
 try {
     switch ($action) {
@@ -38,20 +42,61 @@ try {
         json_out(['success' => true, 'data' => $list]);
     }
 
+    case 'catalog': {   // every service, no country needed (SMS-Man's services list is global)
+        $apps    = nl_cached('apps', 3600, fn() => $sm->applications());
+        $learned = nl_name_store();
+        if (array_filter($apps, fn($a) => $a['name'] === '' && !isset($learned[$a['id']]))) {   // names missing: price rows carry them, so learn from one country
+            try {
+                $ids = array_column(nl_cached('countries', 3600, fn() => $sm->countries()), 'id');
+                $cid = in_array(5, $ids, true) ? 5 : ($ids[0] ?? null);
+                if ($cid !== null) {
+                    $pr = nl_cached('prices_' . $cid, 300, fn() => $sm->prices($cid));
+                    $learned = nl_name_store(array_filter(array_map(fn($p) => $p['name'] ?? '', $pr)));
+                }
+            } catch (Throwable $e) { app_log_exception($e, 'numbers', ['stage' => 'learn service names'], 'warning'); }
+        }
+        $list = array_map(fn($a) => ['id' => $a['id'], 'name' => nl_service_name($a, $learned)], $apps);
+        $pin  = ['telegram', 'whatsapp', 'facebook', 'instagram', 'google', 'gmail', 'twitter', 'tiktok', 'discord', 'snapchat', 'amazon', 'microsoft', 'linkedin', 'paypal', 'netflix', 'openai', 'uber'];
+        $rank = function (string $n) use ($pin) { $l = strtolower($n); foreach ($pin as $i => $p) if (strpos($l, $p) !== false) return $i; return 999; };
+        usort($list, fn($a, $b) => ($rank($a['name']) <=> $rank($b['name'])) ?: strcasecmp($a['name'], $b['name']));
+        json_out(['success' => true, 'data' => $list]);
+    }
+
+    case 'debug': {   // admin only: what SMS-Man really returns, and how it was read
+        if (empty($_SESSION['admin_'])) json_out(['success' => false, 'message' => 'Admin only.'], 403);
+        $cid = (int) ($_GET['country_id'] ?? 1);
+        $pr  = $sm->probe('get-prices', ['country_id' => $cid]);
+        $parsed = SmsManClient::parsePrices($pr['json'], $cid);
+        json_out(['success' => true, 'enabled' => nl_enabled(), 'country_id' => $cid,
+                  'countries_count' => count($sm->countries()), 'applications_count' => count($sm->applications()),
+                  'prices' => ['http' => $pr['http'], 'bytes' => $pr['bytes'], 'curl_error' => $pr['curl_error'], 'body_head' => $pr['head']],
+                  'parsed_count' => count($parsed), 'parsed_sample' => array_slice($parsed, 0, 5, true),
+                  'applications_head' => $sm->probe('applications')['head'], 'countries_head' => $sm->probe('countries')['head'],
+                  'limits' => $sm->probe('limits', ['country_id' => $cid])['head']]);
+    }
+
     case 'services': {
         if (!nl_enabled()) json_out(['success' => false, 'message' => 'Virtual numbers are not available right now.'], 503);
         $cid  = (int) ($_GET['country_id'] ?? -1);
         $known = array_column(nl_cached('countries', 3600, fn() => $sm->countries()), 'id');
         if (!in_array($cid, $known, true)) json_out(['success' => false, 'message' => 'Choose a country.'], 422);
-        $apps   = array_column(nl_cached('apps', 3600, fn() => $sm->applications()), 'name', 'id');
-        $prices = nl_cached('prices_' . $cid, 120, fn() => $sm->prices($cid));
+        $appList = nl_cached('apps', 3600, fn() => $sm->applications());
+        $apps    = array_column($appList, 'name', 'id');
+        $prices  = nl_cached('prices_' . $cid, 300, fn() => $sm->prices($cid));
+        $learned = nl_name_store(array_filter(array_map(fn($p) => $p['name'] ?? '', $prices)));   // remember names the price rows carry
         $out = [];
         foreach ($prices as $aid => $p) {
-            if ($p['count'] < 1 || $p['cost'] <= 0 || !isset($apps[$aid])) continue;
-            $out[] = ['id' => (int) $aid, 'name' => $apps[$aid], 'count' => (int) $p['count'], 'price_usd' => nl_price_usd((float) $p['cost'])];
+            if ($p['count'] < 1 || $p['cost'] <= 0) continue;
+            $nm = $p['name'] ?? (($apps[$aid] ?? '') !== '' ? $apps[$aid] : ($learned[$aid] ?? ('Service #' . $aid)));
+            $out[] = ['id' => (int) $aid, 'name' => $nm, 'count' => (int) $p['count'], 'price_usd' => nl_price_usd((float) $p['cost'])];
         }
         usort($out, fn($a, $b) => strcasecmp($a['name'], $b['name']));
-        json_out(['success' => true, 'data' => $out]);
+        $resp = ['success' => true, 'data' => $out, 'priced_total' => count($prices)];
+        if (!$out && !empty($_SESSION['admin_'])) {   // admin sees why the list is empty, right on the page
+            $pr = $sm->probe('get-prices', ['country_id' => $cid]);
+            $resp['admin_debug'] = ['http' => $pr['http'], 'bytes' => $pr['bytes'], 'read_ok' => count(SmsManClient::parsePrices($pr['json'], $cid)), 'apps_known' => count($appList), 'body_head' => substr($pr['head'], 0, 400)];
+        }
+        json_out($resp);
     }
 
     case 'buy': {
@@ -70,23 +115,34 @@ try {
         $price = nl_price_usd((float) $quote['cost']);
 
         $countryName = ''; foreach (nl_cached('countries', 3600, fn() => $sm->countries()) as $c) if ($c['id'] === $cid) $countryName = $c['title'];
-        $serviceName = ''; foreach (nl_cached('apps', 3600, fn() => $sm->applications()) as $a) if ($a['id'] === $aid) $serviceName = $a['name'];
+        $serviceName = $quote['name'] ?? '';
+        if ($serviceName === '') foreach (nl_cached('apps', 3600, fn() => $sm->applications()) as $a) if ($a['id'] === $aid) $serviceName = nl_service_name($a, nl_name_store());
 
         if (!wallet_debit($connection, $uid, $price)) json_out(['success' => false, 'message' => 'Insufficient balance. Fund your wallet first.'], 402);
 
         try { $n = $sm->getNumber($cid, $aid); }
         catch (SmsManException $e) {
             wallet_credit($connection, $uid, $price);   // refund on a refusal AND on an unknown outcome (a stray number costs us cents; a charge with no number costs trust)
-            if (!$e->definite) error_log('smsman get-number outcome unknown, customer refunded: ' . $e->getMessage());
+            app_log($e->definite ? 'warning' : 'error', 'numbers', ($e->definite ? 'SMS-Man refused get-number, customer refunded: ' : 'get-number outcome unknown, customer refunded: ') . $e->getMessage(), ['user' => $uid, 'country_id' => $cid, 'application_id' => $aid, 'price_usd' => $price, 'error_code' => $e->errorCode]);
             json_out(['success' => false, 'message' => nl_friendly($e)], $e->definite ? 422 : 502);
         }
 
-        $exp = date('Y-m-d H:i:s', time() + nl_wait_minutes() * 60);
-        $st = $connection->prepare('INSERT INTO virtual_numbers (user_id, request_id, phone_number, country_id, country_name, application_id, service_name, cost_raw, price_usd, expires_at) VALUES (?,?,?,?,?,?,?,?,?,?)');
+        // expires_at is set with the DATABASE clock (and compared with it everywhere). PHP and MySQL can run in different
+        // timezones on XAMPP, and mixing the two would make countdowns wrong or expire numbers instantly.
+        $mins = nl_wait_minutes();
         $cost = (float) $quote['cost'];
-        $st->bind_param('iisisisdds', $uid, $n['request_id'], $n['number'], $cid, $countryName, $aid, $serviceName, $cost, $price, $exp);
+        // Gain = what the customer paid minus what SMS-Man bills us (their price converted to dollars), saved now in both currencies.
+        $gain = profit_snapshot($price, $cost * (float) ($_ENV['SMSMAN_USD_PER_UNIT'] ?? 0));
+        if (profit_has_columns($connection, 'virtual_numbers')) {
+            $st = $connection->prepare('INSERT INTO virtual_numbers (user_id, request_id, phone_number, country_id, country_name, application_id, service_name, cost_raw, price_usd, expires_at, cost_usd, gain_usd, gain_ngn, rate_used) VALUES (?,?,?,?,?,?,?,?,?, DATE_ADD(NOW(), INTERVAL ? MINUTE), ?,?,?,?)');
+            $st->bind_param('iisisisddidddd', $uid, $n['request_id'], $n['number'], $cid, $countryName, $aid, $serviceName, $cost, $price, $mins, $gain['cost_usd'], $gain['gain_usd'], $gain['gain_ngn'], $gain['rate_used']);
+        } else {   // migration 007 not run yet
+            $st = $connection->prepare('INSERT INTO virtual_numbers (user_id, request_id, phone_number, country_id, country_name, application_id, service_name, cost_raw, price_usd, expires_at) VALUES (?,?,?,?,?,?,?,?,?, DATE_ADD(NOW(), INTERVAL ? MINUTE))');
+            $st->bind_param('iisisisddi', $uid, $n['request_id'], $n['number'], $cid, $countryName, $aid, $serviceName, $cost, $price, $mins);
+        }
         if (!$st->execute()) {
-            try { $sm->setStatus($n['request_id'], 'reject'); } catch (Throwable $e) { error_log('cleanup reject failed: ' . $e->getMessage()); }
+            app_log('critical', 'numbers', 'Could not save a purchased number; rejecting it at SMS-Man and refunding', ['mysql_error' => $st->error, 'request_id' => $n['request_id'], 'user' => $uid, 'price_usd' => $price]);
+            try { $sm->setStatus($n['request_id'], 'reject'); } catch (Throwable $e) { app_log_exception($e, 'numbers', ['stage' => 'cleanup reject', 'request_id' => $n['request_id']]); }
             wallet_credit($connection, $uid, $price);
             json_out(['success' => false, 'message' => 'Could not save the order. You were not charged.'], 500);
         }
@@ -126,6 +182,6 @@ try {
     default: json_out(['success' => false, 'message' => 'Unknown action.'], 400);
     }
 } catch (Throwable $e) {
-    error_log('numbers api: ' . $e->getMessage());
+    app_log_exception($e, 'numbers', ['action' => $action ?? null]);
     json_out(['success' => false, 'message' => 'Something went wrong. Please try again.'], 500);
 }

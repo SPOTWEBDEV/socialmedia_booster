@@ -15,7 +15,7 @@ try {
     $uid = (int) $id;
     $totalAccounts = (int) mysqli_fetch_row(mysqli_query($connection, "SELECT COALESCE(SUM(quantity),0) FROM account_orders WHERE user_id=$uid AND status='completed'"))[0];
     $activeNumbers = (int) mysqli_fetch_row(mysqli_query($connection, "SELECT COUNT(*) FROM virtual_numbers WHERE user_id=$uid AND status='waiting'"))[0];
-} catch (Throwable $e) { error_log('dashboard marketplace stats: ' . $e->getMessage()); }
+} catch (Throwable $e) { app_log_exception($e, 'dashboard', ['stage' => 'marketplace stats']); }
 
 $pageTitle    = 'Dashboard';
 $pageSubtitle = 'Your account at a glance';

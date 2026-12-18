@@ -11,13 +11,14 @@ function _bal_cached(string $key, callable $fetch, int $ttl = 60): array {
         if (is_array($c)) return $c;
     }
     try { $r = ['ok' => true] + $fetch(); }
-    catch (Throwable $e) { error_log('provider balance ' . $key . ': ' . $e->getMessage()); $r = ['ok' => false]; }
+    catch (Throwable $e) { app_log_exception($e, 'balances', ['provider' => $key], 'warning'); $r = ['ok' => false]; }
     if ($r['ok']) @file_put_contents($file, json_encode($r), LOCK_EX);   // never cache failures
     return $r;
 }
 function _bal_fmt(array $r): string {
     if (!$r['ok']) return '—';
-    $sym = ['USD' => '$', 'NGN' => '₦', 'EUR' => '€', 'GBP' => '£'][strtoupper($r['currency'])] ?? (strtoupper($r['currency']) . ' ');
+    $cur = strtoupper((string) $r['currency']);
+    $sym = ['USD' => '$', 'NGN' => '₦', 'EUR' => '€', 'GBP' => '£'][$cur] ?? ($cur === '' ? '' : $cur . ' ');
     return $sym . number_format((float) $r['amount'], 2);
 }
 /** @return array<int,array{label:string,value:string,ok:bool,icon:string,color:string,hint:string}> */
@@ -33,7 +34,11 @@ function provider_balances($boostApi): array {
         return ['amount' => (float) $amt, 'currency' => (string) ($d['currency'] ?? 'NGN')];
     });
     $phone = !SmsManClient::configured() ? ['ok' => false] : _bal_cached('smsman', function () {
-        return ['amount' => (new SmsManClient())->balance(), 'currency' => 'USD'];   // SMS-Man reports balance in USD
+        // The SMS-Man docs do not state the balance currency. It is shown in the same unit as their prices, converted with
+        // SMSMAN_USD_PER_UNIT; until that is set the raw figure is shown with no currency symbol.
+        $raw  = (new SmsManClient())->balance();
+        $unit = is_numeric($_ENV['SMSMAN_USD_PER_UNIT'] ?? '') ? (float) $_ENV['SMSMAN_USD_PER_UNIT'] : 0.0;
+        return $unit > 0 ? ['amount' => $raw * $unit, 'currency' => 'USD'] : ['amount' => $raw, 'currency' => ''];
     });
     return [
         ['label' => 'Boosting balance',        'value' => _bal_fmt($boost), 'ok' => $boost['ok'], 'icon' => 'bi-rocket-takeoff', 'color' => 'blue',    'hint' => 'Boosting provider'],

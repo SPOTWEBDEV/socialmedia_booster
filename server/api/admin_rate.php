@@ -46,6 +46,6 @@ try {
     default: api_json(['success' => false, 'message' => 'Unknown action.'], 400);
     }
 } catch (Throwable $e) {
-    error_log('admin_rate: ' . $e->getMessage());
+    app_log_exception($e, 'currency', ['action' => $action ?? null]);
     api_json(['success' => false, 'message' => 'Something went wrong.'], 500);
 }

@@ -8,9 +8,10 @@ include_once '../../server/auth/admin/otp.php';
 // Provider balances (cached 60s with short timeouts: a slow/failed API must not break the dashboard)
 include_once '../../server/provider_balances.php';
 include_once '../../server/currency.php';
+include_once '../../server/profit.php';
 $providerBalances = [];
 try { $providerBalances = provider_balances(new Api($api_key)); }
-catch (Throwable $e) { error_log('Provider balances error: ' . $e->getMessage()); }
+catch (Throwable $e) { app_log_exception($e, 'balances'); }
 
 // COUNT(*) instead of fetching every row
 function count_rows(mysqli $db, string $sql): int
@@ -26,6 +27,17 @@ $pendingDeposit  = count_rows($connection, "SELECT COUNT(*) FROM deposits WHERE 
 $approvedDeposit = count_rows($connection, "SELECT COUNT(*) FROM deposits WHERE status='approved'");
 $declinedDeposit = count_rows($connection, "SELECT COUNT(*) FROM deposits WHERE status='declined'");
 
+// Gain so far, from the figures stored with each order (naira, dollars). Guarded until migration 007 has run.
+$gainTotals = ['boost' => [0.0, 0.0], 'accounts' => [0.0, 0.0], 'numbers' => [0.0, 0.0]];
+try {
+    foreach ([['boost', 'user_orders', ''], ['accounts', 'account_orders', " WHERE status='completed'"], ['numbers', 'virtual_numbers', " WHERE status='received'"]] as [$k, $tbl, $cond]) {
+        if (!profit_has_columns($connection, $tbl)) continue;
+        $row = mysqli_fetch_row(mysqli_query($connection, "SELECT COALESCE(SUM(gain_ngn),0), COALESCE(SUM(gain_usd),0) FROM $tbl$cond"));
+        $gainTotals[$k] = [(float) $row[0], (float) $row[1]];
+    }
+} catch (Throwable $e) { app_log_exception($e, 'dashboard', ['stage' => 'gain totals']); }
+$gainAll = [array_sum(array_column($gainTotals, 0)), array_sum(array_column($gainTotals, 1))];
+
 // Accounts + virtual numbers (guarded: dashboard must still load before the migration is run)
 $mkt = ['acc_orders' => 0, 'acc_revenue' => 0.0, 'acc_review' => 0, 'num_active' => 0, 'num_revenue' => 0.0];
 try {
@@ -34,7 +46,7 @@ try {
     $mkt['acc_revenue'] = (float) mysqli_fetch_row(mysqli_query($connection, "SELECT COALESCE(SUM(price_usd),0) FROM account_orders WHERE status='completed'"))[0];
     $mkt['num_active']  = count_rows($connection, "SELECT COUNT(*) FROM virtual_numbers WHERE status='waiting'");
     $mkt['num_revenue'] = (float) mysqli_fetch_row(mysqli_query($connection, "SELECT COALESCE(SUM(price_usd),0) FROM virtual_numbers WHERE status='received'"))[0];
-} catch (Throwable $e) { error_log('admin marketplace stats: ' . $e->getMessage()); }
+} catch (Throwable $e) { app_log_exception($e, 'dashboard', ['stage' => 'marketplace stats']); }
 
 $getAmount = mysqli_query($connection, "SELECT SUM(amount) AS total FROM deposits WHERE status='approved'");
 $totalDepositAmount = $getAmount ? (mysqli_fetch_assoc($getAmount)['total'] ?? 0) : 0;
@@ -68,11 +80,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_price'])) {
             if ($stmt->execute()) {
                 // Editing the rate by hand pauses the daily auto-update (turn it back on in the Exchange rate panel).
                 try { if (abs((float) $new_rate - (float) $usd_to_naria_rate) > 0.004) fx_set($connection, ['fx_mode' => 'manual']); }
-                catch (Throwable $e) { error_log('fx manual flag: ' . $e->getMessage()); }
+                catch (Throwable $e) { app_log_exception($e, 'currency', ['stage' => 'manual rate flag']); }
                 header('Location: ?updated=1');   // PRG: refreshing won't resubmit the form
                 exit;
             }
-            error_log('Settings update failed: ' . $stmt->error);
+            app_log('error', 'dashboard', 'Settings update failed: ' . $stmt->error);
             $flashError = 'Could not update site settings.';
         }
     }
@@ -249,6 +261,49 @@ include '../../components/admin/_layout_head.php';
       </div>
     </div>
 
+    <!-- ===================== GAIN SO FAR ===================== -->
+    <div class="mb-8">
+      <div class="flex items-center justify-between mb-3">
+        <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Gain so far (stored per order)</p>
+        <a href="<?php echo $domain; ?>admin/order/" class="text-xs text-blue-400 hover:underline">See each order</a>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div class="bg-card border border-line rounded-2xl p-5 flex items-center gap-4">
+          <div class="w-11 h-11 rounded-xl bg-blue-500/15 flex items-center justify-center shrink-0"><i class="bi bi-rocket-takeoff text-lg text-blue-400"></i></div>
+          <div class="min-w-0">
+            <p class="text-xs text-slate-500 mb-1 truncate">Boosting gain</p>
+            <p class="font-display text-xl font-semibold text-white">&#8358;<?php echo number_format($gainTotals['boost'][0], abs($gainTotals['boost'][0]) < 100 && $gainTotals['boost'][0] != 0 ? 2 : 0); ?></p>
+            <p class="text-[11px] text-slate-500 font-mono mt-0.5">$<?php echo number_format($gainTotals['boost'][1], 2); ?></p>
+          </div>
+        </div>
+        <div class="bg-card border border-line rounded-2xl p-5 flex items-center gap-4">
+          <div class="w-11 h-11 rounded-xl bg-violet-500/15 flex items-center justify-center shrink-0"><i class="bi bi-person-badge text-lg text-violet-400"></i></div>
+          <div class="min-w-0">
+            <p class="text-xs text-slate-500 mb-1 truncate">Accounts gain</p>
+            <p class="font-display text-xl font-semibold text-white">&#8358;<?php echo number_format($gainTotals['accounts'][0], abs($gainTotals['accounts'][0]) < 100 && $gainTotals['accounts'][0] != 0 ? 2 : 0); ?></p>
+            <p class="text-[11px] text-slate-500 font-mono mt-0.5">$<?php echo number_format($gainTotals['accounts'][1], 2); ?></p>
+          </div>
+        </div>
+        <div class="bg-card border border-line rounded-2xl p-5 flex items-center gap-4">
+          <div class="w-11 h-11 rounded-xl bg-emerald-500/15 flex items-center justify-center shrink-0"><i class="bi bi-phone text-lg text-emerald-400"></i></div>
+          <div class="min-w-0">
+            <p class="text-xs text-slate-500 mb-1 truncate">Numbers gain</p>
+            <p class="font-display text-xl font-semibold text-white">&#8358;<?php echo number_format($gainTotals['numbers'][0], abs($gainTotals['numbers'][0]) < 100 && $gainTotals['numbers'][0] != 0 ? 2 : 0); ?></p>
+            <p class="text-[11px] text-slate-500 font-mono mt-0.5">$<?php echo number_format($gainTotals['numbers'][1], 2); ?></p>
+          </div>
+        </div>
+        <div class="bg-card border border-line rounded-2xl p-5 flex items-center gap-4">
+          <div class="w-11 h-11 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0"><i class="bi bi-graph-up-arrow text-lg text-amber-400"></i></div>
+          <div class="min-w-0">
+            <p class="text-xs text-slate-500 mb-1 truncate">Total gain</p>
+            <p class="font-display text-xl font-semibold text-white">&#8358;<?php echo number_format($gainAll[0], abs($gainAll[0]) < 100 && $gainAll[0] != 0 ? 2 : 0); ?></p>
+            <p class="text-[11px] text-slate-500 font-mono mt-0.5">$<?php echo number_format($gainAll[1], 2); ?></p>
+          </div>
+        </div>
+      </div>
+      <p class="text-[11px] text-slate-600 mt-2">Each order's gain is saved in naira and dollars when it is placed and never recalculated, so these totals do not move when the exchange rate does.</p>
+    </div>
+
     <!-- ===================== EXCHANGE RATE ===================== -->
     <div class="mb-8">
       <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">Exchange rate (USD to NGN)</p>
@@ -302,12 +357,14 @@ include '../../components/admin/_layout_head.php';
 
         <div class="px-6 py-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label class="text-xs text-slate-400 mb-1.5 block">Site order price</label>
+            <label class="text-xs text-slate-400 mb-1.5 block">Boosting gain per 1,000 units <span class="text-slate-300 font-semibold">(US dollars)</span></label>
             <input type="text" name="price" inputmode="decimal" value="<?php echo htmlspecialchars((string) $price); ?>"
               class="w-full bg-surface border border-line rounded-lg px-3 py-2.5 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition font-mono" />
+          
+            <p class="text-[11px] text-slate-500 mt-1.5 leading-relaxed">Added on top of the provider's price for every 1,000 followers, likes or views. It is <b class="text-slate-300">dollars per 1,000</b>, not a percentage and not naira. <span id="siteEq" class="text-slate-400"></span></p>
           </div>
           <div>
-            <label class="text-xs text-slate-400 mb-1.5 block">USD to Naira rate</label>
+            <label class="text-xs text-slate-400 mb-1.5 block">USD to Naira rate <span class="text-slate-300 font-semibold">(&#8358; per $1)</span></label>
             <input type="text" name="usd_to_naria_rate" inputmode="decimal" value="<?php echo htmlspecialchars((string) $usd_to_naria_rate); ?>"
               class="w-full bg-surface border border-line rounded-lg px-3 py-2.5 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition font-mono" />
           </div>
@@ -322,6 +379,38 @@ include '../../components/admin/_layout_head.php';
       </form>
     </div>
 
+    <!-- ===================== PROFIT: ACCOUNTS + NUMBERS ===================== -->
+    <div class="mt-8">
+      <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">Profit on accounts and virtual numbers</p>
+      <div class="bg-card border border-line rounded-2xl overflow-hidden max-w-2xl">
+        <div class="px-6 py-5 border-b border-line">
+          <h2 class="font-display font-semibold text-white text-sm">Markups</h2>
+          <p class="text-xs text-slate-500 mt-0.5">What you add on top of the supplier's price. Prices are then rounded up to the next &#8358;10.</p>
+        </div>
+        <div class="px-6 py-5 grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div>
+            <label class="text-xs text-slate-400 mb-1.5 block" for="gAcc">Accounts markup <span class="text-slate-300 font-semibold">(%)</span></label>
+            <input id="gAcc" type="number" min="0" max="500" step="0.5" class="w-full bg-surface border border-line rounded-lg px-3 py-2.5 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/50">
+            <p class="text-[11px] text-slate-500 mt-1.5">A percentage of the supplier's <b class="text-slate-300">naira</b> price. <span id="gAccEq" class="text-slate-400"></span></p>
+          </div>
+          <div>
+            <label class="text-xs text-slate-400 mb-1.5 block" for="gNum">Numbers markup <span class="text-slate-300 font-semibold">(%)</span></label>
+            <input id="gNum" type="number" min="0" max="500" step="0.5" class="w-full bg-surface border border-line rounded-lg px-3 py-2.5 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/50">
+            <p class="text-[11px] text-slate-500 mt-1.5">A percentage of SMS-Man's price (in <b class="text-slate-300">dollars</b>).</p>
+          </div>
+          <div>
+            <label class="text-xs text-slate-400 mb-1.5 block" for="gMin">Numbers minimum price <span class="text-slate-300 font-semibold">(US dollars)</span></label>
+            <input id="gMin" type="number" min="0" max="100" step="0.01" class="w-full bg-surface border border-line rounded-lg px-3 py-2.5 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/50">
+            <p class="text-[11px] text-slate-500 mt-1.5">No number sells for less. <span id="gMinEq" class="text-slate-400"></span></p>
+          </div>
+        </div>
+        <div class="px-6 py-4 border-t border-line flex items-center justify-between gap-3">
+          <span id="gNote" class="text-[11px] text-slate-500"></span>
+          <button id="gSave" type="button" class="text-sm font-semibold px-4 py-2.5 rounded-lg bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-400 hover:to-indigo-500 text-white transition">Save markups</button>
+        </div>
+      </div>
+    </div>
+
   </main>
 
 <!-- Toast -->
@@ -329,6 +418,38 @@ include '../../components/admin/_layout_head.php';
 
 <?php include '../../components/admin/_layout_foot.php'; ?>
 
+<script>
+(function () {
+  const BASE = "<?php echo $domain; ?>server/api/admin_profit.php", CSRF = "<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES); ?>";
+  const $ = id => document.getElementById(id), ngn = n => '\u20A6' + Math.round(n).toLocaleString('en-NG');
+  let rate = <?php echo json_encode((float) $usd_to_naria_rate); ?>;
+  async function call(q, body) {
+    const r = await fetch(BASE + '?action=' + q, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: body ? JSON.stringify(body) : undefined });
+    return r.json().catch(() => ({ success: false, message: 'Unexpected server response.' }));
+  }
+  // boosting field: show what the dollar amount is in naira, live
+  const site = document.querySelector('input[name="price"]'), rateIn = document.querySelector('input[name="usd_to_naria_rate"]');
+  function eq() {
+    const r = parseFloat(rateIn.value) || rate, v = parseFloat(site.value) || 0;
+    $('siteEq').textContent = v ? `$${v.toFixed(2)} per 1,000 is about ${ngn(v * r)} per 1,000 at \u20A6${r.toLocaleString('en-NG')} per $1.` : '';
+    const m = parseFloat($('gMin').value) || 0; $('gMinEq').textContent = m ? `About ${ngn(m * r)}.` : '';
+    const p = parseFloat($('gAcc').value); $('gAccEq').textContent = isNaN(p) ? '' : `Example: a \u20A610,000 account sells for ${ngn(10000 * (1 + p / 100))}.`;
+  }
+  [site, rateIn, $('gAcc'), $('gMin')].forEach(el => el && el.addEventListener('input', eq));
+  async function load() {
+    const d = await call('get'); if (!d.success) return;
+    rate = d.rate; $('gAcc').value = d.accounts_pct; $('gNum').value = d.numbers_pct; $('gMin').value = d.numbers_min_usd;
+    $('gNote').textContent = d.table_ok ? (d.saved.accounts_pct && d.saved.numbers_pct ? 'Saved values are in use.' : 'Showing the current values (from .env until you save).') : 'Run database/006_currency.sql to be able to save here.';
+    eq();
+  }
+  $('gSave').onclick = async () => {
+    const r = await call('save', { accounts_pct: $('gAcc').value, numbers_pct: $('gNum').value, numbers_min_usd: $('gMin').value });
+    if (typeof showToast === 'function') showToast(r.message, r.success ? 'success' : 'error'); else alert(r.message);
+    if (r.success) load();
+  };
+  load();
+})();
+</script>
 <script>
 (function () {
   const BASE = "<?php echo $domain; ?>server/api/admin_rate.php", CSRF = "<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES); ?>";

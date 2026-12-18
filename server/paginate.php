@@ -2,8 +2,11 @@
 // Shared helpers for list endpoints: paging arguments, safe LIKE, prepared-statement helpers and auth guards.
 // Rule for every list endpoint: a page size is always applied (default 25, hard maximum 100).
 
+require_once __DIR__ . '/logger.php';
+
 if (!function_exists('api_json')) {
     function api_json(array $d, int $code = 200): void {
+        if (($d['success'] ?? true) === false && !isset($d['ref'])) $d['ref'] = app_request_id();
         http_response_code($code);
         header('Content-Type: application/json');
         echo json_encode($d);

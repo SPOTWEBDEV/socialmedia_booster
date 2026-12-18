@@ -2,13 +2,16 @@
 
 $projectRoot = dirname(__DIR__);
 
+// Central error/event log (storage/logs). Loaded first so even boot failures are recorded.
+require_once __DIR__ . '/logger.php';
+
 // 1. Composer autoloader + .env (loaded first so we know the environment)
 if (file_exists($projectRoot . '/vendor/autoload.php')) {
     require_once $projectRoot . '/vendor/autoload.php';
     $dotenv = Dotenv\Dotenv::createImmutable($projectRoot);
     $dotenv->load();
 } else {
-    error_log("Vendor autoloader not found. Run 'composer install'.");
+    app_log('critical', 'boot', "Vendor autoloader not found. Run 'composer install'.", ['looked_in' => $projectRoot . '/vendor/autoload.php']);
     http_response_code(500);
     die(json_encode(["success" => false, "message" => "Server configuration error."]));
 }
@@ -49,7 +52,7 @@ $domain = $_ENV['APP_URL'] ?? 'http://localhost/booster'; // keep a trailing sla
 // 5. Database
 $connection = mysqli_connect(HOST, USER, PASSWORD, DATABASE);
 if (!$connection) {
-    error_log("Database connection failed: " . mysqli_connect_error());
+    app_log('critical', 'database', 'Database connection failed: ' . mysqli_connect_error(), ['host' => HOST, 'database' => DATABASE, 'db_user' => USER, 'mysqli_errno' => mysqli_connect_errno()]);
     http_response_code(500);
     die(json_encode(["success" => false, "message" => "Service temporarily unavailable."]));
 }

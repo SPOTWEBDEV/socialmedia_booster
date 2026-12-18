@@ -20,7 +20,7 @@ async function mpApi(path, opts = {}) {
   if (o.body && typeof o.body !== 'string') o.body = JSON.stringify(o.body);
   const r = await fetch(MP.base + 'server/api/' + path, o);
   const j = await r.json().catch(() => ({ success: false, message: 'Unexpected server response.' }));
-  if (!j.success) throw new Error(j.message || 'Request failed');
+  if (!j.success) throw new Error((j.message || 'Request failed') + (j.ref && r.status >= 500 ? ' (ref ' + j.ref + ')' : ''));
   return j;
 }
 function mpToast(msg, ok = true) {
@@ -31,3 +31,18 @@ function mpToast(msg, ok = true) {
 }
 function mpCopy(text) { navigator.clipboard.writeText(text).then(() => mpToast('Copied')); }
 const usd = n => (typeof window.money === 'function') ? window.money(n) : '$' + Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+// ---- Gain display for the admin tables and cards. Amounts are the STORED ones, shown as they were saved. ----
+const ngnText = n => '\u20A6' + Math.abs(Number(n) || 0).toLocaleString('en-NG', { minimumFractionDigits: Math.abs(n) < 100 && n != 0 ? 2 : 0, maximumFractionDigits: Math.abs(n) < 100 && n != 0 ? 2 : 0 });
+const usdText = u => '$' + Math.abs(Number(u) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: Math.abs(u) < 1 && u != 0 ? 4 : 2 });
+/** Table cell: naira on top, dollars below. "~" marks an estimate (back-filled for an order placed before gain was tracked). */
+function gainHtml(ngn, usdAmt, estimated) {
+  if (ngn === null || ngn === undefined || ngn === '') return '<span class="text-slate-600">&mdash;</span>';
+  const neg = Number(ngn) < 0, est = Number(estimated) === 1, sign = (est ? '~' : '') + (neg ? '-' : '');
+  return `<div class="font-mono ${neg ? 'text-rose-400' : 'text-emerald-400'}"${est ? ' title="Estimate: this order was placed before gain tracking began. Dollars are exact; naira uses the rate when it was back-filled."' : ''}>${sign}${ngnText(ngn)}</div><div class="text-xs text-slate-500 font-mono">${sign}${usdText(usdAmt)}</div>`;
+}
+/** Stat card: big naira figure plus a small dollar line underneath (elements idX and idXUsd). */
+function setGain(id, ngn, usdAmt) {
+  const a = document.getElementById(id), b = document.getElementById(id + 'Usd');
+  if (a) a.textContent = ngnText(ngn); if (b) b.textContent = usdText(usdAmt);
+}

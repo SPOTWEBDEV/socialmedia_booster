@@ -36,7 +36,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       $display_currency = $newCur;   // applies to this very page load
       $flashMessage = $newCur === 'NGN' ? 'Prices now show in Naira (₦).' : 'Prices now show in US Dollars ($).';
     } catch (Throwable $e) {
-      error_log('save_currency: ' . $e->getMessage());
+      app_log_exception($e, 'settings', ['stage' => 'save_currency', 'user' => $user_id]);
       $flashMessage = 'Could not save your currency. Please try again.';
       $flashType = 'error';
     }

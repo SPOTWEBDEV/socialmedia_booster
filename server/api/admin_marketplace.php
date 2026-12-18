@@ -6,6 +6,7 @@ require_once '../marketplace.php';
 require_once '../crypto.php';
 require_once '../sujan.php';
 require_once '../numbers_lib.php';
+require_once '../profit.php';
 require_once '../paginate.php';
 
 require_admin_json($connection);
@@ -30,14 +31,17 @@ try {
         $w = $where ? ' WHERE ' . implode(' AND ', $where) : '';
         $from  = ' FROM account_orders a LEFT JOIN users u ON u.id = a.user_id';
         $total = db_count($connection, "SELECT COUNT(*)$from$w", $types, $params);
-        $rows  = db_all($connection, "SELECT a.id, a.user_id, a.product_name, a.platform, a.quantity, a.cost_minor, a.price_usd, a.status, a.upstream_order_id, a.created_at, u.fullname, u.email$from$w ORDER BY a.id DESC LIMIT ? OFFSET ?",
+        $hasG  = profit_has_columns($connection, 'account_orders');   // stored gain exists once migration 007 has run
+        $gcols = $hasG ? ', a.cost_usd, a.gain_usd, a.gain_ngn, a.rate_used, a.gain_estimated' : '';
+        $rows  = db_all($connection, "SELECT a.id, a.user_id, a.product_name, a.platform, a.quantity, a.cost_minor, a.price_usd, a.status, a.upstream_order_id, a.created_at$gcols, u.fullname, u.email$from$w ORDER BY a.id DESC LIMIT ? OFFSET ?",
                         $types . 'ii', array_merge($params, [$per, $off]));
-        foreach ($rows as &$r) $r['cost_usd'] = round($r['cost_minor'] / 100 / $rate, 2);
+        if (!$hasG) foreach ($rows as &$r) $r['cost_usd'] = round($r['cost_minor'] / 100 / $rate, 2);   // before migration 007 only an estimate at today's rate is possible
         $out = ['success' => true, 'data' => $rows] + page_meta($total, $page, $per);
         if (api_arg('stats') === '1') {
-            $st = db_one($connection, "SELECT COALESCE(SUM(status='completed'),0) AS orders, COALESCE(SUM(IF(status='completed',price_usd,0)),0) AS revenue,
-                                              COALESCE(SUM(IF(status='completed',cost_minor,0)),0) AS cost_minor, COALESCE(SUM(status='review'),0) AS review FROM account_orders");
-            $st['cost_usd'] = round($st['cost_minor'] / 100 / $rate, 2); unset($st['cost_minor']);
+            // Totals come from the STORED per-order figures (never re-converted), counting completed orders only.
+            $g = $hasG ? ", COALESCE(SUM(IF(status='completed',cost_usd,0)),0) AS cost_usd, COALESCE(SUM(IF(status='completed',gain_usd,0)),0) AS gain_usd, COALESCE(SUM(IF(status='completed',gain_ngn,0)),0) AS gain_ngn" : ", COALESCE(SUM(IF(status='completed',cost_minor,0)),0) AS cost_minor";
+            $st = db_one($connection, "SELECT COALESCE(SUM(status='completed'),0) AS orders, COALESCE(SUM(IF(status='completed',price_usd,0)),0) AS revenue, COALESCE(SUM(status='review'),0) AS review$g FROM account_orders");
+            if (!$hasG) { $st['cost_usd'] = round($st['cost_minor'] / 100 / $rate, 2); unset($st['cost_minor']); }
             $out['stats'] = $st;
         }
         json_out($out);
@@ -102,14 +106,18 @@ try {
         $from  = ' FROM virtual_numbers v LEFT JOIN users u ON u.id = v.user_id';
         $total = db_count($connection, "SELECT COUNT(*)$from$w", $types, $params);
         // The SMS code itself is deliberately not returned to admins; they only see whether one arrived.
+        $hasG  = profit_has_columns($connection, 'virtual_numbers');
+        $gcols = $hasG ? ', v.cost_usd, v.gain_usd, v.gain_ngn, v.rate_used, v.gain_estimated' : '';
         $rows  = db_all($connection, "SELECT v.id, v.user_id, v.phone_number, v.country_name, v.service_name, v.cost_raw, v.price_usd, v.status, (v.sms_code IS NOT NULL) AS got_code,
-                                             v.expires_at, v.created_at, u.fullname, u.email$from$w ORDER BY v.id DESC LIMIT ? OFFSET ?",
+                                             v.expires_at, v.created_at$gcols, u.fullname, u.email$from$w ORDER BY v.id DESC LIMIT ? OFFSET ?",
                         $types . 'ii', array_merge($params, [$per, $off]));
         $out = ['success' => true, 'data' => $rows] + page_meta($total, $page, $per);
         if (api_arg('stats') === '1') {
+            // A number only earns its gain once the code was delivered; cancelled and expired ones are refunded and earn nothing.
+            $g = $hasG ? ", COALESCE(SUM(IF(status='received',gain_usd,0)),0) AS gain_usd, COALESCE(SUM(IF(status='received',gain_ngn,0)),0) AS gain_ngn" : '';
             $out['stats'] = db_one($connection, "SELECT COUNT(*) AS total, COALESCE(SUM(status='waiting'),0) AS active,
                                                         COALESCE(SUM(IF(status='received',price_usd,0)),0) AS revenue,
-                                                        COALESCE(SUM(status='received'),0) AS sms FROM virtual_numbers");
+                                                        COALESCE(SUM(status='received'),0) AS sms$g FROM virtual_numbers");
         }
         json_out($out);
     }
@@ -132,6 +140,6 @@ try {
 } catch (SujanException $e) {
     json_out(['success' => false, 'message' => $e->getMessage()], 502);
 } catch (Throwable $e) {
-    error_log('admin marketplace api: ' . $e->getMessage());
+    app_log_exception($e, 'admin', ['action' => $action ?? null]);
     json_out(['success' => false, 'message' => 'Something went wrong.'], 500);
 }

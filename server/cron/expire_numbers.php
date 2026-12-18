@@ -8,7 +8,7 @@ require_once __DIR__ . '/../numbers_lib.php';
 
 if (!SmsManClient::configured()) exit;
 $sm   = new SmsManClient();
-$rows = db_all($connection, "SELECT id, user_id, request_id, price_usd, status, expires_at FROM virtual_numbers WHERE status = 'waiting' AND expires_at < NOW() ORDER BY expires_at ASC LIMIT 100");
+$rows = db_all($connection, "SELECT id, user_id, request_id, price_usd, status, expires_at, 1 AS is_expired FROM virtual_numbers WHERE status = 'waiting' AND expires_at < NOW() ORDER BY expires_at ASC LIMIT 100");
 foreach ($rows as $r) {
-    try { nl_refresh($connection, $sm, $r); } catch (Throwable $e) { error_log('expire_numbers #' . $r['id'] . ': ' . $e->getMessage()); }
+    try { nl_refresh($connection, $sm, $r); } catch (Throwable $e) { app_log_exception($e, 'numbers', ['stage' => 'cron expire', 'number_id' => $r['id']]); }
 }

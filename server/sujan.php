@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__ . '/logger.php';
+
 class SujanException extends RuntimeException {
     /** true = supplier definitely rejected it (safe to refund). false = outcome unknown (timeout / 5xx / unreadable answer). */
     public bool $definite;
@@ -14,8 +16,10 @@ class SujanClient {
         $this->base = rtrim($_ENV['SUJAN_BASE_URL'] ?? 'https://api.sujanlogsmarketplace.com/v1', '/');
         $this->key  = $_ENV['SUJAN_API_KEY'] ?? '';
     }
+    private int $lastMs = 0;
     /** @return array{0:int,1:string,2:string} [http status, body, curl error] */
     private function send(string $method, string $path, ?array $body, int $timeout): array {
+        $t0 = microtime(true);
         $ch = curl_init($this->base . $path);
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true, CURLOPT_CUSTOMREQUEST => $method,
@@ -26,22 +30,28 @@ class SujanClient {
         $res = curl_exec($ch);
         $out = [(int) curl_getinfo($ch, CURLINFO_HTTP_CODE), $res === false ? '' : (string) $res, curl_error($ch)];
         curl_close($ch);
+        $this->lastMs = (int) round((microtime(true) - $t0) * 1000);
         return $out;
     }
     private function call(string $method, string $path, ?array $body = null, int $timeout = 30): array {
         [$code, $res, $err] = $this->send($method, $path, $body, $timeout);
-        if ($code === 0) { error_log("Sujan $method $path unreachable: $err"); throw new SujanException('Supplier unreachable: ' . $err, false, 0, $err); }
+        $ctx = ['supplier' => 'Sujan', 'method' => $method, 'url' => $this->base . $path, 'http' => $code, 'ms' => $this->lastMs];
+        if ($code === 0) {
+            app_log('error', 'sujan', "$method $path: no answer from the supplier", $ctx + ['curl_error' => $err]);
+            throw new SujanException('Supplier unreachable: ' . $err, false, 0, $err);
+        }
         $json = json_decode($res, true);
         $snip = substr($res, 0, 300);
         if ($code >= 500 || !is_array($json)) {
-            error_log("Sujan $method $path -> HTTP $code, unreadable/5xx body: $snip");
+            app_log('error', 'sujan', "$method $path: HTTP $code, " . (is_array($json) ? 'server error' : 'answer is not JSON'), $ctx + ['body' => substr($res, 0, 1500)]);
             throw new SujanException('Supplier error (HTTP ' . $code . ')', false, $code, $snip);
         }
         if ($code >= 400) {
             $msg = $json['message'] ?? $json['error'] ?? ('Supplier rejected the request (HTTP ' . $code . ')');
-            error_log("Sujan $method $path -> HTTP $code: $snip");
+            app_log('warning', 'sujan', "$method $path: supplier refused (HTTP $code): " . (is_string($msg) ? $msg : json_encode($msg)), $ctx + ['body' => substr($res, 0, 1500)]);
             throw new SujanException(is_string($msg) ? $msg : json_encode($msg), true, $code, $snip);
         }
+        app_log('debug', 'sujan', "$method $path -> HTTP $code", $ctx);   // successes are metadata only (bodies can hold account credentials)
         return $json;
     }
     /** Raw answer for the admin debug view. Never throws. */

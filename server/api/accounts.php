@@ -5,6 +5,7 @@ require_once '../connection.php';
 require_once '../marketplace.php';
 require_once '../crypto.php';
 require_once '../sujan.php';
+require_once '../profit.php';
 
 $action = $_GET['action'] ?? $_POST['action'] ?? '';
 $uid    = ($action === 'debug') ? 0 : require_user_json($connection);   // 'debug' is admin-only and checked inside
@@ -100,8 +101,16 @@ try {
 
         if (!wallet_debit($connection, $uid, $charge)) json_out(['success' => false, 'message' => 'Insufficient balance. Fund your wallet first.'], 402);
 
-        $st = $connection->prepare("INSERT INTO account_orders (user_id, product_id, product_name, platform, quantity, cost_minor, price_usd, status) VALUES (?,?,?,?,?,?,?, 'pending')");
-        $st->bind_param('iissiid', $uid, $pid, $name, $platform, $count, $costMinor, $charge);
+        // Gain = what the customer pays minus what the supplier bills (naira), saved now in both currencies at today's rate.
+        $rate = ngn_per_usd();
+        $gain = profit_snapshot_ngn($charge, $costMinor / 100, $rate);
+        if (profit_has_columns($connection, 'account_orders')) {
+            $st = $connection->prepare("INSERT INTO account_orders (user_id, product_id, product_name, platform, quantity, cost_minor, price_usd, status, cost_usd, gain_usd, gain_ngn, rate_used) VALUES (?,?,?,?,?,?,?, 'pending', ?,?,?,?)");
+            $st->bind_param('iissiiddddd', $uid, $pid, $name, $platform, $count, $costMinor, $charge, $gain['cost_usd'], $gain['gain_usd'], $gain['gain_ngn'], $gain['rate_used']);
+        } else {   // migration 007 not run yet
+            $st = $connection->prepare("INSERT INTO account_orders (user_id, product_id, product_name, platform, quantity, cost_minor, price_usd, status) VALUES (?,?,?,?,?,?,?, 'pending')");
+            $st->bind_param('iissiid', $uid, $pid, $name, $platform, $count, $costMinor, $charge);
+        }
         if (!$st->execute()) { wallet_credit($connection, $uid, $charge); json_out(['success' => false, 'message' => 'Could not save the order.'], 500); }
         $localId = $st->insert_id;
 
@@ -112,9 +121,14 @@ try {
             $enc  = enc_data(json_encode($d['items'] ?? []));
             $up   = (string)($d['id'] ?? '');
             $actual = (int)($d['total_amount_minor'] ?? $costMinor);
-            if ($actual !== $costMinor) error_log("Order $localId: expected $costMinor minor, supplier charged $actual");
+            if ($actual !== $costMinor) app_log('warning', 'accounts', 'Supplier charged a different amount than quoted', ['order' => $localId, 'expected_minor' => $costMinor, 'charged_minor' => $actual]);
             $u = $connection->prepare('UPDATE account_orders SET upstream_order_id=?, status=?, items_enc=?, cost_minor=? WHERE id=?');
             $u->bind_param('sssii', $up, $stat, $enc, $actual, $localId); $u->execute();
+            if ($actual !== $costMinor && profit_has_columns($connection, 'account_orders')) {   // the supplier billed something else: the gain follows the real bill (same purchase-day rate)
+                $g2 = profit_snapshot_ngn($charge, $actual / 100, $rate);
+                $ug = $connection->prepare('UPDATE account_orders SET cost_usd=?, gain_usd=?, gain_ngn=? WHERE id=?');
+                $ug->bind_param('dddi', $g2['cost_usd'], $g2['gain_usd'], $g2['gain_ngn'], $localId); $ug->execute();
+            }
             json_out(['success' => true, 'order_id' => $localId, 'status' => $stat]);
         } catch (SujanException $e) {
             if ($e->definite) {
@@ -124,7 +138,7 @@ try {
             }
             // Outcome unknown (timeout/5xx): keep the debit, flag for manual reconciliation. Do NOT auto-refund.
             $connection->query("UPDATE account_orders SET status='review' WHERE id=$localId");
-            error_log("Order $localId needs review: " . $e->getMessage());
+            app_log('error', 'accounts', "Order $localId needs manual review: the supplier did not answer clearly, so the customer was NOT refunded", ['order' => $localId, 'user' => $uid, 'product' => $pid, 'quantity' => $count, 'charged_usd' => $charge, 'supplier_message' => $e->getMessage(), 'http' => $e->http, 'supplier_body' => $e->detail]);
             json_out(['success' => true, 'order_id' => $localId, 'status' => 'review',
                       'message' => 'Your order is being verified. It will appear in My Accounts shortly.']);
         }
@@ -170,10 +184,11 @@ try {
     default: json_out(['success' => false, 'message' => 'Unknown action.'], 400);
     }
 } catch (SujanException $e) {
+    app_log($e->definite ? 'warning' : 'error', 'accounts', 'Request to the supplier failed: ' . $e->getMessage(), ['action' => $action ?? null, 'http' => $e->http, 'supplier_body' => $e->detail]);
     $out = ['success' => false, 'message' => $e->definite ? $e->getMessage() : 'The accounts supplier is not responding right now. Please try again in a moment.'];
     if (!empty($_SESSION['admin_'])) $out['detail'] = ['http' => $e->http, 'supplier_message' => $e->getMessage(), 'body' => $e->detail];   // only admins see the raw answer
     json_out($out, 502);
 } catch (Throwable $e) {
-    error_log('accounts api: ' . $e->getMessage());
+    app_log_exception($e, 'accounts', ['action' => $action ?? null]);
     json_out(['success' => false, 'message' => 'Something went wrong. Please try again.'], 500);
 }

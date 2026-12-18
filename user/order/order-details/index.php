@@ -10,6 +10,8 @@ $api = new Api($api_key);
 
 $flashError = '';
 
+include_once '../../../server/profit.php';   // gain snapshot saved with each order
+
 // Fetch site price
 $get = mysqli_query($connection, "SELECT sitePrice FROM admin WHERE id = 1");
 $data = mysqli_fetch_assoc($get);
@@ -25,9 +27,18 @@ if (isset($_POST['send_message'])) {
     $message        = trim($_POST['message']);
     $quantity       = floatval($_POST['quanity']);
 
+    // The provider's price is looked up HERE. The price field in the form can be edited in a browser, so it is never trusted.
+    $real_rate = ($service_id > 0) ? provider_rate_for($api, $service_id) : null;
+
     if ($quantity <= 0 || $order_rate <= 0 || $service_id <= 0) {
         $flashError = "Please check your order details and try again.";
+    } elseif ($real_rate === null) {
+        $flashError = "We could not confirm the price right now. Please try again in a moment.";
     } else {
+        if (abs($real_rate - $order_rate) > 0.0001) {
+            app_log('warning', 'orders', 'The price sent by the browser differs from the provider price; the provider price was charged', ['service' => $service_id, 'posted_rate' => $order_rate, 'provider_rate' => $real_rate, 'user' => $id, 'quantity' => $quantity]);
+        }
+        $order_rate = $real_rate;
 
         $thirdPartyPrice = ($quantity / 1000) * $order_rate;
         $siteFee         = ($quantity / 1000) * $site_price;
@@ -51,26 +62,36 @@ if (isset($_POST['send_message'])) {
 
                 $orderId = $order->order;
 
-                $stmt = $connection->prepare("
-                    INSERT INTO user_orders (
-                        user, service_id, order_name, sub_price, order_price, 
-                        order_category, social_url, message, quanity, order_id
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ");
+                // The gain (site fee) is saved in dollars AND naira, at today's rate, and never recalculated later.
+                $gain = profit_snapshot($order_price, $sub_price);
 
-                $stmt->bind_param(
-                    "sissdssssi",
-                    $id,
-                    $service_id,
-                    $order_name,
-                    $sub_price,
-                    $order_price,
-                    $order_category,
-                    $social_url,
-                    $message,
-                    $quantity,
-                    $orderId
-                );
+                if (profit_has_columns($connection, 'user_orders')) {
+                    $stmt = $connection->prepare("
+                        INSERT INTO user_orders (
+                            user, service_id, order_name, sub_price, order_price, 
+                            order_category, social_url, message, quanity, order_id,
+                            cost_usd, gain_usd, gain_ngn, rate_used
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ");
+                    $stmt->bind_param(
+                        "sissdssssidddd",
+                        $id, $service_id, $order_name, $sub_price, $order_price,
+                        $order_category, $social_url, $message, $quantity, $orderId,
+                        $gain['cost_usd'], $gain['gain_usd'], $gain['gain_ngn'], $gain['rate_used']
+                    );
+                } else {   // migration 007 not run yet: keep orders working exactly as before
+                    $stmt = $connection->prepare("
+                        INSERT INTO user_orders (
+                            user, service_id, order_name, sub_price, order_price, 
+                            order_category, social_url, message, quanity, order_id
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ");
+                    $stmt->bind_param(
+                        "sissdssssi",
+                        $id, $service_id, $order_name, $sub_price, $order_price,
+                        $order_category, $social_url, $message, $quantity, $orderId
+                    );
+                }
 
                 if ($stmt->execute()) {
 

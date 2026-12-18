@@ -35,8 +35,9 @@ include '../../components/client/_user_layout_head.php';
           <input id="svcSearch" type="search" placeholder="e.g. Telegram, WhatsApp" class="w-full border border-u-line rounded-xl px-3 py-2.5 text-sm bg-u-bg focus:outline-none focus:ring-2 focus:ring-blue-500/30">
         </div>
       </div>
+      <p id="svcNote" class="text-xs text-u-muted mb-2"></p>
       <div id="svcBox" class="border border-u-line rounded-xl divide-y divide-u-line max-h-[460px] overflow-y-auto">
-        <p class="px-4 py-10 text-center text-sm text-u-muted">Pick a country to see the services and prices.</p>
+        <p class="px-4 py-10 text-center text-sm text-u-muted">Loading services…</p>
       </div>
     </section>
 
@@ -66,33 +67,53 @@ async function init() {
   const c = await api('action=countries');
   const sel = $('country'); sel.innerHTML = '<option value="">Select a country</option>';
   c.data.forEach(x => sel.add(new Option(x.title, x.id)));
+  loadCatalog();   // all services, no country needed
   loadMine();
 }
 
 // ---------- services ----------
+// SMS-Man's service list is global, so every service shows straight away. Picking a country adds price and availability.
+let catalog = [], priced = {}, pricedCount = 0, countrySet = false, priceErr = '', adminDebug = null;
+async function loadCatalog() {
+  try { catalog = (await api('action=catalog')).data; }
+  catch (e) { $('svcBox').innerHTML = `<p class="px-4 py-10 text-center text-sm text-rose-600">${esc(e.message)}</p>`; return; }
+  renderServices();
+}
 $('country').addEventListener('change', async function () {
-  services = []; renderServices();
-  if (this.value === '') return;
-  $('svcBox').innerHTML = '<p class="px-4 py-10 text-center text-sm text-u-muted">Loading services…</p>';
-  try { services = (await api('action=services&country_id=' + this.value)).data; renderServices(); }
-  catch (e) { $('svcBox').innerHTML = `<p class="px-4 py-10 text-center text-sm text-rose-600">${esc(e.message)}</p>`; }
+  priced = {}; pricedCount = 0; priceErr = ''; adminDebug = null; countrySet = this.value !== '';
+  renderServices();
+  if (!countrySet) return;
+  $('svcNote').textContent = 'Loading prices…';
+  try { const r = await api('action=services&country_id=' + this.value); r.data.forEach(s => priced[s.id] = s); pricedCount = r.data.length; adminDebug = r.admin_debug || null; }
+  catch (e) { priceErr = e.message; mpToast(e.message, false); }
+  renderServices();
 });
 $('svcSearch').addEventListener('input', renderServices);
 function renderServices() {
-  const q = $('svcSearch').value.trim().toLowerCase(), box = $('svcBox');
-  if (!$('country').value) { box.innerHTML = '<p class="px-4 py-10 text-center text-sm text-u-muted">Pick a country to see the services and prices.</p>'; return; }
-  const list = services.filter(s => s.name.toLowerCase().includes(q)).slice(0, 150);   // never draw thousands of rows
-  if (!list.length) { box.innerHTML = '<p class="px-4 py-10 text-center text-sm text-u-muted">No services match.</p>'; return; }
+  const box = $('svcBox'), note = $('svcNote'), q = $('svcSearch').value.trim().toLowerCase();
+  if (!catalog.length) return;
+  const cname = $('country').selectedOptions[0] ? $('country').selectedOptions[0].textContent : '';
+  note.textContent = !countrySet ? 'Choose a country above to see prices and what is available.'
+    : priceErr ? `Could not load prices: ${priceErr}`
+    : pricedCount ? `${pricedCount.toLocaleString()} services available in ${cname}. Others are greyed out.`
+    : `No numbers are listed for ${cname} right now. Try another country.`;
+  if (adminDebug && countrySet && !pricedCount) note.innerHTML += `<br><span class="text-amber-700">Admin only: SMS-Man answered HTTP ${adminDebug.http} (${adminDebug.bytes} bytes), ${adminDebug.read_ok} prices read, ${adminDebug.apps_known} services known. Start of the raw answer:</span><code class="block mt-1 p-2 bg-u-surface rounded-lg text-[11px] break-all">${esc(adminDebug.body_head)}</code>`;
+  let list = catalog.filter(s => s.name.toLowerCase().includes(q));
+  if (countrySet) list.sort((a, b) => (!!priced[b.id]) - (!!priced[a.id]));   // available first (sort is stable, so popular/alphabetical order is kept inside each group)
+  const more = Math.max(0, list.length - 150); list = list.slice(0, 150);       // never draw thousands of rows
+  if (!list.length) { box.innerHTML = `<p class="px-4 py-10 text-center text-sm text-u-muted">No service named “${esc($('svcSearch').value.trim())}”.</p>`; return; }
   box.innerHTML = '';
   list.forEach(s => {
-    const row = document.createElement('div'); row.className = 'flex items-center gap-3 px-4 py-3';
-    row.innerHTML = `${platformIcon(s.name, 36)}<div class="min-w-0 flex-1"><p class="text-sm font-medium text-u-text truncate">${esc(s.name)}</p><p class="text-xs text-u-muted">${s.count.toLocaleString()} available</p></div>
-      <span class="font-mono text-sm font-semibold text-u-text">${usd(s.price_usd)}</span>
-      <button class="buy text-xs font-semibold px-3.5 py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-500 disabled:opacity-50" ${cfg.enabled ? '' : 'disabled'}>Get number</button>`;
-    row.querySelector('.buy').onclick = e => buy(s, e.target);
+    const p = priced[s.id], row = document.createElement('div');
+    row.className = 'flex items-center gap-3 px-4 py-3' + (countrySet && !p ? ' opacity-50' : '');
+    row.innerHTML = `${platformIcon(s.name, 36)}<div class="min-w-0 flex-1"><p class="text-sm font-medium text-u-text truncate">${esc(s.name)}</p>
+      <p class="text-xs text-u-muted">${p ? p.count.toLocaleString() + ' available' : (countrySet ? 'Not available in this country' : '&nbsp;')}</p></div>` +
+      (p ? `<span class="font-mono text-sm font-semibold text-u-text">${usd(p.price_usd)}</span>
+            <button class="buy text-xs font-semibold px-3.5 py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-500 disabled:opacity-50" ${cfg.enabled ? '' : 'disabled'}>Get number</button>` : '');
+    if (p) row.querySelector('.buy').onclick = e => buy({ id: s.id, name: s.name, price_usd: p.price_usd }, e.target);
     box.appendChild(row);
   });
-  if (services.filter(s => s.name.toLowerCase().includes(q)).length > 150) box.insertAdjacentHTML('beforeend', '<p class="px-4 py-3 text-xs text-center text-u-muted">Showing the first 150. Type to narrow the list.</p>');
+  if (more) box.insertAdjacentHTML('beforeend', `<p class="px-4 py-3 text-xs text-center text-u-muted">${more.toLocaleString()} more. Type to narrow the list.</p>`);
 }
 async function buy(s, btn) {
   const country = $('country').selectedOptions[0].textContent;

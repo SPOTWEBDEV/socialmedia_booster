@@ -2,6 +2,7 @@
 // Shared helpers for the accounts + virtual numbers features.
 require_once __DIR__ . '/currency.php';   // env_num(), ngn_per_usd(), price helpers, display helpers
 function json_out(array $data, int $code = 200): void {
+    if (($data['success'] ?? true) === false && !isset($data['ref'])) $data['ref'] = app_request_id();   // lets a customer report be matched to its log entry
     http_response_code($code);
     header('Content-Type: application/json');
     echo json_encode($data);
@@ -29,7 +30,7 @@ function require_user_json(mysqli $c): int {
 }
 /** Supplier prices are NGN minor units (kobo). Customer price = cost + markup, rounded up to a clean naira amount, stored as USD. */
 function usd_from_minor(int $minor): float {
-    $markup = env_num('ACCOUNT_MARKUP_PERCENT', 30);
+    $markup = gain_setting('gain_accounts_pct', 'ACCOUNT_MARKUP_PERCENT', 30);
     return price_usd_from_ngn(($minor / 100) * (1 + $markup / 100));
 }
 function user_balance(mysqli $c, int $uid): float {
