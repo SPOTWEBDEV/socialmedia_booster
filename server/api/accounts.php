@@ -186,7 +186,10 @@ try {
 } catch (SujanException $e) {
     app_log($e->definite ? 'warning' : 'error', 'accounts', 'Request to the supplier failed: ' . $e->getMessage(), ['action' => $action ?? null, 'http' => $e->http, 'supplier_body' => $e->detail]);
     $out = ['success' => false, 'message' => $e->definite ? $e->getMessage() : 'The accounts supplier is not responding right now. Please try again in a moment.'];
-    if (!empty($_SESSION['admin_'])) $out['detail'] = ['http' => $e->http, 'supplier_message' => $e->getMessage(), 'body' => $e->detail];   // only admins see the raw answer
+    if (!empty($_SESSION['admin_'])) {   // only admins see the raw answer
+        $out['detail'] = ['http' => $e->http, 'supplier_message' => $e->getMessage(), 'body' => $e->detail];
+        $out['admin_detail'] = 'Supplier answered HTTP ' . $e->http . ': "' . $e->getMessage() . '"';
+    }
     json_out($out, 502);
 } catch (Throwable $e) {
     app_log_exception($e, 'accounts', ['action' => $action ?? null]);
