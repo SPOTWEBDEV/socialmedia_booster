@@ -14,8 +14,7 @@ $sm     = new SmsManClient();
 
 function nl_friendly(SmsManException $e): string {
     $code = strtolower((string) $e->errorCode); $msg = strtolower($e->getMessage());
-    print_r(['code' => $code, 'msg' => $msg , 'e' => $e] , true);   // for debugging
-    if ($code === 'wrong_token' || strpos($msg, 'token') !== false || strpos($msg, 'balance') !== false || strpos($msg, 'money') !== false || strpos($msg, 'fund') !== false) {
+    if ($code === 'wrong_token' || preg_match('/balance|money|fund|token/', $code) || strpos($msg, 'token') !== false || strpos($msg, 'balance') !== false || strpos($msg, 'money') !== false || strpos($msg, 'fund') !== false) {
         app_log('error', 'numbers', 'SMS-Man account problem (our key or balance): ' . $e->getMessage(), ['error_code' => $e->errorCode]);   // never shown to customers
         return 'Virtual numbers are temporarily unavailable. Please try again later.';
     }
@@ -123,8 +122,15 @@ try {
         try { $n = $sm->getNumber($cid, $aid); }
         catch (SmsManException $e) {
             wallet_credit($connection, $uid, $price);   // refund on a refusal AND on an unknown outcome (a stray number costs us cents; a charge with no number costs trust)
-            app_log($e->definite ? 'warning' : 'error', 'numbers', ($e->definite ? 'SMS-Man refused get-number, customer refunded: ' : 'get-number outcome unknown, customer refunded: ') . $e->getMessage(), ['user' => $uid, 'country_id' => $cid, 'application_id' => $aid, 'price_usd' => $price, 'error_code' => $e->errorCode]);
-            json_out(['success' => false, 'message' => nl_friendly($e)], $e->definite ? 422 : 502);
+            // Ask SMS-Man for OUR balance right now, so the log (and the admin) can see whether it simply ran out.
+            $supplierBalance = null; try { $supplierBalance = $sm->balance(); } catch (Throwable $ignored) {}
+            app_log($e->definite ? 'warning' : 'error', 'numbers', ($e->definite ? 'SMS-Man refused get-number, customer refunded: ' : 'get-number outcome unknown, customer refunded: ') . $e->getMessage(),
+                ['user' => $uid, 'country_id' => $cid, 'application_id' => $aid, 'price_usd' => $price, 'error_code' => $e->errorCode, 'smsman_cost' => $quote['cost'], 'smsman_balance_now' => $supplierBalance]);
+            $out = ['success' => false, 'message' => nl_friendly($e)];
+            if (!empty($_SESSION['admin_'])) {   // only an admin sees the real reason; customers get the plain message above
+                $out['admin_detail'] = 'SMS-Man said: "' . $e->getMessage() . '"' . ($e->errorCode ? ' (code ' . $e->errorCode . ')' : '') . '. Our SMS-Man balance right now: ' . ($supplierBalance === null ? 'unknown' : number_format($supplierBalance, 2)) . '. This number costs: ' . $quote['cost'] . '.';
+            }
+            json_out($out, $e->definite ? 422 : 502);
         }
 
         // expires_at is set with the DATABASE clock (and compared with it everywhere). PHP and MySQL can run in different

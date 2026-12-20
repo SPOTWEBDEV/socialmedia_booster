@@ -20,7 +20,7 @@ async function mpApi(path, opts = {}) {
   if (o.body && typeof o.body !== 'string') o.body = JSON.stringify(o.body);
   const r = await fetch(MP.base + 'server/api/' + path, o);
   const j = await r.json().catch(() => ({ success: false, message: 'Unexpected server response.' }));
-  if (!j.success) throw new Error((j.message || 'Request failed') + (j.ref && r.status >= 500 ? ' (ref ' + j.ref + ')' : ''));
+  if (!j.success) throw new Error((j.message || 'Request failed') + (j.admin_detail ? '\n[Admin only] ' + j.admin_detail : '') + (j.ref ? ' (ref ' + j.ref + ')' : ''));
   return j;
 }
 function mpToast(msg, ok = true) {

@@ -41,8 +41,8 @@ function provider_balances($boostApi): array {
         return $unit > 0 ? ['amount' => $raw * $unit, 'currency' => 'USD'] : ['amount' => $raw, 'currency' => ''];
     });
     return [
-        ['label' => 'Boosting balance',        'value' => _bal_fmt($boost), 'ok' => $boost['ok'], 'icon' => 'bi-rocket-takeoff', 'color' => 'blue',    'hint' => 'Boosting provider'],
-        ['label' => 'Social accounts balance', 'value' => _bal_fmt($acct),  'ok' => $acct['ok'],  'icon' => 'bi-person-badge',   'color' => 'violet',  'hint' => 'Accounts supplier'],
-        ['label' => 'Virtual numbers balance', 'value' => _bal_fmt($phone), 'ok' => $phone['ok'], 'icon' => 'bi-phone',          'color' => 'emerald', 'hint' => 'SMS-Man'],
+        ['label' => 'Boosting balance',        'value' => _bal_fmt($boost), 'ok' => $boost['ok'], 'icon' => 'bi-rocket-takeoff', 'color' => 'blue',    'hint' => 'Boosting provider', 'low' => $boost['ok'] && (float) $boost['amount'] <= 0],
+        ['label' => 'Social accounts balance', 'value' => _bal_fmt($acct),  'ok' => $acct['ok'],  'icon' => 'bi-person-badge',   'color' => 'violet',  'hint' => 'Accounts supplier', 'low' => $acct['ok'] && (float) $acct['amount'] <= 0],
+        ['label' => 'Virtual numbers balance', 'value' => _bal_fmt($phone), 'ok' => $phone['ok'], 'icon' => 'bi-phone',          'color' => 'emerald', 'hint' => 'SMS-Man', 'low' => $phone['ok'] && (float) $phone['amount'] <= 0],
     ];
 }

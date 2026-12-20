@@ -147,6 +147,12 @@ Verified end to end (real database, mock SMS-Man returning these shapes): browsi
 - **Read `docs/HOW_PROFIT_WORKS.md`** for the full explanation with worked examples. A shorter version is in the "How is the gain calculated?" panel on the Orders page.
 - Tested end to end on a real database (36 checks): back-fill of past orders, all three purchase flows, the gain staying identical after a rate change, settings, customer privacy, and a database without the migration.
 
+## 8f. "Virtual numbers are temporarily unavailable"
+Customers see this plain message when SMS-Man refuses a purchase because of **our side**: a wrong key, or **not enough money in our SMS-Man account** (the usual cause). The customer is always refunded in full. To see the real reason:
+- **Admin > Error Logs**, search the `ref` shown in the error. The entry has SMS-Man's exact answer, **our SMS-Man balance at that moment**, and the price of that number.
+- While you are signed in as admin, the same detail appears right under the message on the page itself (customers never receive it).
+- The dashboard's *Virtual numbers balance* box now shows a red "Empty: top up to keep selling" when a provider balance is zero. Top up SMS-Man, then retry.
+
 ## 9. Test checklist
 1. Run `006_currency.sql`. Admin dashboard: the **Exchange rate** panel shows the rate. Press **Fetch now** and confirm it applies the amount added and rounding.
 2. Switch the exchange fetch off (untick auto, save), edit the rate in the pricing form, and confirm it stays after a refresh.

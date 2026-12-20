@@ -113,6 +113,7 @@ include '../../components/admin/_layout_head.php';
               <p class="text-xs text-slate-500 mb-1 truncate"><?php echo htmlspecialchars($pb['label']); ?></p>
               <p class="font-display text-xl font-semibold <?php echo $pb['ok'] ? 'text-white' : 'text-slate-500'; ?>"><?php echo htmlspecialchars($pb['value']); ?></p>
               <?php if (!$pb['ok']): ?><p class="text-[11px] text-amber-400/80 mt-0.5">Unavailable · check API keys</p>
+              <?php elseif (!empty($pb['low'])): ?><p class="text-[11px] text-rose-400 mt-0.5"><i class="bi bi-exclamation-triangle"></i> Empty: top up to keep selling</p>
               <?php else: ?><p class="text-[11px] text-slate-600 mt-0.5"><?php echo htmlspecialchars($pb['hint']); ?></p><?php endif; ?>
             </div>
           </div>
