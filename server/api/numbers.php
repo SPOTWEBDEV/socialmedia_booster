@@ -6,6 +6,7 @@ require_once '../marketplace.php';
 require_once '../paginate.php';
 require_once '../numbers_lib.php';
 require_once '../profit.php';
+require_once '../public_id.php';
 
 $action = $_GET['action'] ?? '';
 $uid    = ($action === 'debug') ? 0 : require_user_json($connection);   // 'debug' is admin-only and checked inside
@@ -23,11 +24,11 @@ function nl_friendly(SmsManException $e): string {
     return $e->definite ? ($e->getMessage() ?: 'The provider refused this request.') : 'The number provider is slow right now. Please try again.';
 }
 function nl_row_out(array $r): array {
-    return ['id' => (int) $r['id'], 'phone_number' => $r['phone_number'], 'country_name' => $r['country_name'], 'service_name' => $r['service_name'],
+    return ['public_id' => $r['public_id'], 'id' => (int) $r['id'], 'phone_number' => $r['phone_number'], 'country_name' => $r['country_name'], 'service_name' => $r['service_name'],
             'price_usd' => $r['price_usd'], 'status' => $r['status'], 'sms_code' => $r['sms_code'], 'created_at' => $r['created_at'],
             'seconds_left' => (int) ($r['seconds_left'] ?? 0)];
 }
-const NL_COLS = "id, user_id, request_id, phone_number, country_name, service_name, price_usd, status, sms_code, expires_at, created_at, GREATEST(0, TIMESTAMPDIFF(SECOND, NOW(), expires_at)) AS seconds_left, (expires_at <= NOW()) AS is_expired";
+const NL_COLS = "public_id, id, user_id, request_id, phone_number, country_name, service_name, price_usd, status, sms_code, expires_at, created_at, GREATEST(0, TIMESTAMPDIFF(SECOND, NOW(), expires_at)) AS seconds_left, (expires_at <= NOW()) AS is_expired";
 
 try {
     switch ($action) {
@@ -125,10 +126,10 @@ try {
             // Ask SMS-Man for OUR balance right now, so the log (and the admin) can see whether it simply ran out.
             $supplierBalance = null; try { $supplierBalance = $sm->balance(); } catch (Throwable $ignored) {}
             app_log($e->definite ? 'warning' : 'error', 'numbers', ($e->definite ? 'SMS-Man refused get-number, customer refunded: ' : 'get-number outcome unknown, customer refunded: ') . $e->getMessage(),
-                ['user' => $uid, 'country_id' => $cid, 'application_id' => $aid, 'price_usd' => $price, 'error_code' => $e->errorCode, 'smsman_cost' => $quote['cost'], 'smsman_balance_now' => $supplierBalance]);
+                ['user' => $uid, 'country_id' => $cid, 'application_id' => $aid, 'price_usd' => $price, 'error_code' => $e->errorCode, 'smsman_cost' => $quote['cost'], 'smsman_balance_now' => $supplierBalance, 'http' => $e->http, 'raw_answer' => $e->detail]);
             $out = ['success' => false, 'message' => nl_friendly($e)];
             if (!empty($_SESSION['admin_'])) {   // only an admin sees the real reason; customers get the plain message above
-                $out['admin_detail'] = 'SMS-Man said: "' . $e->getMessage() . '"' . ($e->errorCode ? ' (code ' . $e->errorCode . ')' : '') . '. Our SMS-Man balance right now: ' . ($supplierBalance === null ? 'unknown' : number_format($supplierBalance, 2)) . '. This number costs: ' . $quote['cost'] . '.';
+                $out['admin_detail'] = 'SMS-Man said: "' . $e->getMessage() . '"' . ($e->errorCode ? ' (code ' . $e->errorCode . ')' : '') . ($e->http ? ' [HTTP ' . $e->http . ']' : '') . ($e->detail !== '' && $e->detail !== $e->getMessage() ? ' Raw answer: ' . substr($e->detail, 0, 300) . '.' : '') . ' Our SMS-Man balance right now: ' . ($supplierBalance === null ? 'unknown' : number_format($supplierBalance, 2)) . '. This number costs: ' . $quote['cost'] . '.';
             }
             json_out($out, $e->definite ? 422 : 502);
         }
@@ -152,7 +153,9 @@ try {
             wallet_credit($connection, $uid, $price);
             json_out(['success' => false, 'message' => 'Could not save the order. You were not charged.'], 500);
         }
-        json_out(['success' => true, 'id' => $st->insert_id]);
+        public_id_assign($connection, 'virtual_numbers', 'NUM', (int) $st->insert_id);
+        
+json_out(['success' => true, 'id' => $st->insert_id]);
     }
 
     case 'mine': {

@@ -1,5 +1,6 @@
 <?php
 require '../connection.php';
+require '../auth/admin.php';
 
 header("Content-Type: application/json");
 

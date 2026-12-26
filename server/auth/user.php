@@ -11,6 +11,9 @@ function sanitize($value, $default = 'None') {
     return empty(trim($value ?? '')) ? $default : $value;
 }
 
+// Defaults first: these are read further down (and by pages) even when the lookup below finds nothing.
+$email = ''; $fullname = ''; $status = ''; $status_message = ''; $balance = 0; $display_currency = 'NGN';
+
 if (isset($_SESSION['user_id']) && $_SESSION['user_id'] != "") {
     $id = $_SESSION['user_id'];
     $select = mysqli_query($connection, "SELECT * FROM `users` WHERE `id`=$id");

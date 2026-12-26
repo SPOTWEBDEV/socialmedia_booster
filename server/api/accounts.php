@@ -6,6 +6,8 @@ require_once '../marketplace.php';
 require_once '../crypto.php';
 require_once '../sujan.php';
 require_once '../profit.php';
+require_once '../public_id.php';
+require_once '../accounts_lib.php';
 
 $action = $_GET['action'] ?? $_POST['action'] ?? '';
 $uid    = ($action === 'debug') ? 0 : require_user_json($connection);   // 'debug' is admin-only and checked inside
@@ -62,7 +64,8 @@ try {
         try {   // the preview list is a nice-to-have: if the supplier cannot give it, the customer can still buy by quantity
             $s = $sujan->stock($pid);
             $available = flat_int($s['data']['available_stock'] ?? $available);
-            $opts = array_values(array_filter(array_map(fn($o) => isset($o['id']) ? ['id' => (int)$o['id'], 'public_data' => flat_text($o['public_data'] ?? ''), 'preview' => is_array($o['preview'] ?? null) ? $o['preview'] : []] : null,
+            $opts = array_values(array_filter(array_map(fn($o) => isset($o['id']) ? ['id' => (int)$o['id'],
+            'public_id' => $o['public_id'], 'public_data' => flat_text($o['public_data'] ?? ''), 'preview' => is_array($o['preview'] ?? null) ? $o['preview'] : []] : null,
                                       $s['data']['options'] ?? [])));
         } catch (SujanException $e) { $note = 'Account previews are unavailable right now. You can still buy by quantity.'; }
         json_out(['success' => true, 'available' => $available, 'unit_usd' => $unit, 'options' => $opts, 'note' => $note]);
@@ -113,23 +116,17 @@ try {
         }
         if (!$st->execute()) { wallet_credit($connection, $uid, $charge); json_out(['success' => false, 'message' => 'Could not save the order.'], 500); }
         $localId = $st->insert_id;
+        public_id_assign($connection, 'account_orders', 'ACC', (int) $localId);
 
         try {
-            $res  = $sujan->order($payload);
-            $d    = $res['data'] ?? [];
-            $stat = ($d['status'] ?? '') === 'completed' ? 'completed' : 'pending';
-            $enc  = enc_data(json_encode($d['items'] ?? []));
-            $up   = (string)($d['id'] ?? '');
-            $actual = (int)($d['total_amount_minor'] ?? $costMinor);
-            if ($actual !== $costMinor) app_log('warning', 'accounts', 'Supplier charged a different amount than quoted', ['order' => $localId, 'expected_minor' => $costMinor, 'charged_minor' => $actual]);
-            $u = $connection->prepare('UPDATE account_orders SET upstream_order_id=?, status=?, items_enc=?, cost_minor=? WHERE id=?');
-            $u->bind_param('sssii', $up, $stat, $enc, $actual, $localId); $u->execute();
-            if ($actual !== $costMinor && profit_has_columns($connection, 'account_orders')) {   // the supplier billed something else: the gain follows the real bill (same purchase-day rate)
-                $g2 = profit_snapshot_ngn($charge, $actual / 100, $rate);
-                $ug = $connection->prepare('UPDATE account_orders SET cost_usd=?, gain_usd=?, gain_ngn=? WHERE id=?');
-                $ug->bind_param('dddi', $g2['cost_usd'], $g2['gain_usd'], $g2['gain_ngn'], $localId); $ug->execute();
-            }
-            json_out(['success' => true, 'order_id' => $localId, 'status' => $stat]);
+            $res = $sujan->order($payload);
+            $d   = sj_order_data($res);
+            $up  = (string) ($d['id'] ?? $d['order_id'] ?? '');
+            $u = $connection->prepare('UPDATE account_orders SET upstream_order_id=? WHERE id=?');
+            $u->bind_param('si', $up, $localId); $u->execute();
+            $stat = acc_apply_remote($connection, acc_load($connection, $localId), $d, $sujan, $res);
+            if ($stat === 'failed') json_out(['success' => false, 'message' => 'The supplier could not complete the order. You were refunded.'], 422);
+            json_out(['success' => true, 'order_id' => $localId, 'public_id' => acc_load($connection, $localId)['public_id'] ?? null, 'status' => $stat]);
         } catch (SujanException $e) {
             if ($e->definite) {
                 wallet_credit($connection, $uid, $charge);
@@ -139,39 +136,43 @@ try {
             // Outcome unknown (timeout/5xx): keep the debit, flag for manual reconciliation. Do NOT auto-refund.
             $connection->query("UPDATE account_orders SET status='review' WHERE id=$localId");
             app_log('error', 'accounts', "Order $localId needs manual review: the supplier did not answer clearly, so the customer was NOT refunded", ['order' => $localId, 'user' => $uid, 'product' => $pid, 'quantity' => $count, 'charged_usd' => $charge, 'supplier_message' => $e->getMessage(), 'http' => $e->http, 'supplier_body' => $e->detail]);
-            json_out(['success' => true, 'order_id' => $localId, 'status' => 'review',
+            json_out(['success' => true, 'order_id' => $localId, 'public_id' => acc_load($connection, $localId)['public_id'] ?? null, 'status' => 'review',
                       'message' => 'Your order is being verified. It will appear in My Accounts shortly.']);
         }
     }
 
     case 'orders': {
+        $p = $connection->prepare("SELECT * FROM account_orders WHERE user_id=? AND status IN ('pending','review') AND upstream_order_id<>'' ORDER BY id DESC LIMIT 3");
+        $p->bind_param('i', $uid); $p->execute();
+        foreach ($p->get_result()->fetch_all(MYSQLI_ASSOC) as $row) acc_sync_order($connection, $sujan, $row);
         $per  = 20;
         $page = max(1, (int)($_GET['page'] ?? 1));
         $off  = ($page - 1) * $per;
         $c = $connection->prepare('SELECT COUNT(*) FROM account_orders WHERE user_id = ?');
         $c->bind_param('i', $uid); $c->execute();
         $total = (int)$c->get_result()->fetch_row()[0];
-        $st = $connection->prepare('SELECT id, product_name, platform, quantity, price_usd, status, created_at FROM account_orders WHERE user_id = ? ORDER BY id DESC LIMIT ? OFFSET ?');
+        $st = $connection->prepare('SELECT id, public_id, product_name, platform, quantity, price_usd, status, created_at FROM account_orders WHERE user_id = ? ORDER BY id DESC LIMIT ? OFFSET ?');
         $st->bind_param('iii', $uid, $per, $off); $st->execute();
         json_out(['success' => true, 'data' => $st->get_result()->fetch_all(MYSQLI_ASSOC),
                   'total' => $total, 'page' => $page, 'per_page' => $per, 'pages' => max(1, (int)ceil($total / $per))]);
     }
 
     case 'order': {
+        $ref = (string) ($_GET['id'] ?? '');
+        if ($ref !== '' && !ctype_digit($ref)) {   // ACC-XXXXXXXX: find this customer's order
+            $q = $connection->prepare('SELECT id FROM account_orders WHERE public_id = ? AND user_id = ?');
+            $q->bind_param('si', $ref, $uid); $q->execute();
+            $_GET['id'] = $q->get_result()->fetch_row()[0] ?? 0;
+        }
         $id = (int)($_GET['id'] ?? 0);
         $st = $connection->prepare('SELECT * FROM account_orders WHERE id = ? AND user_id = ?');
         $st->bind_param('ii', $id, $uid); $st->execute();
         $o = $st->get_result()->fetch_assoc();
         if (!$o) json_out(['success' => false, 'message' => 'Order not found.'], 404);
 
-        if (in_array($o['status'], ['pending', 'review'], true) && $o['upstream_order_id']) {
-            $d = $sujan->getOrder($o['upstream_order_id'])['data'] ?? [];
-            if (($d['status'] ?? '') === 'completed') {
-                $enc = enc_data(json_encode($d['items'] ?? []));
-                $u = $connection->prepare("UPDATE account_orders SET status='completed', items_enc=? WHERE id=?");
-                $u->bind_param('si', $enc, $id); $u->execute();
-                $o['status'] = 'completed'; $o['items_enc'] = $enc;
-            }
+        if (in_array($o['status'], ['pending', 'review'], true)) {
+            acc_sync_order($connection, $sujan, $o);
+            $o = acc_load($connection, $id);
         }
         $items = $o['status'] === 'completed' ? (json_decode(dec_data($o['items_enc']) ?? '[]', true) ?: []) : [];
         json_out(['success' => true, 'order' => [

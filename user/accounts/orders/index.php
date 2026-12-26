@@ -43,7 +43,7 @@ async function loadList() {
       const b = document.createElement('button');
       b.className = 'w-full text-left px-5 py-4 flex items-center gap-3 hover:bg-u-surface/60 transition';
       b.innerHTML = `${platformIcon(o.platform, 38)}<div class="min-w-0 flex-1"><p class="text-sm font-semibold text-u-text truncate">${esc(o.product_name)}</p>
-        <p class="text-xs text-u-muted">#${o.id} · ${o.quantity} × · ${usd(o.price_usd)}</p></div>
+        <p class="text-xs text-u-muted">${esc(refOf(o))} · ${o.quantity} × · ${usd(o.price_usd)}</p></div>
         <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full border ${badge(o.status)}">${esc(o.status)}</span>`;
       b.onclick = () => openOrder(o.id); list.appendChild(b);
     });
@@ -54,10 +54,10 @@ async function openOrder(id) {
   try {
     const { order: o } = (await mpApi('accounts.php?action=order&id=' + id));
     let html = `<div class="flex items-center gap-3 mb-5">${platformIcon(o.platform)}<div><p class="font-semibold text-u-text">${esc(o.product_name)}</p>
-      <p class="text-xs text-u-muted">Order #${o.id} · ${esc(o.created_at)}</p></div></div>`;
+      <p class="text-xs text-u-muted">Order ${refHtml(o)} · ${esc(o.created_at)}</p></div></div>`;
     if (o.status !== 'completed') {
       html += `<p class="text-sm text-u-muted">This order is <strong>${esc(o.status)}</strong>. Details appear here as soon as the supplier confirms. Refresh in a minute.
-        If it stays like this for over 15 minutes, open a support ticket quoting order #${o.id}.</p>`;
+        If it stays like this for over 15 minutes, open a support ticket quoting order ${esc(refOf(o))}.</p>`;
     } else {
       html += '<p class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mb-4">Change the password and recovery details right after first login. Save these details now.</p>';
       o.items.forEach((it, i) => {
@@ -71,6 +71,6 @@ async function openOrder(id) {
   } catch (e) { d.innerHTML = `<p class="text-sm text-rose-600">${esc(e.message)}</p>`; }
 }
 loadList();
-const openId = new URLSearchParams(location.search).get('open'); if (openId) openOrder(parseInt(openId, 10));
+const openId = new URLSearchParams(location.search).get('open'); if (openId) openOrder(encodeURIComponent(openId));
 </script>
 </body></html>

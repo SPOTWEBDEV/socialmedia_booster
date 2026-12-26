@@ -46,3 +46,13 @@ function setGain(id, ngn, usdAmt) {
   const a = document.getElementById(id), b = document.getElementById(id + 'Usd');
   if (a) a.textContent = ngnText(ngn); if (b) b.textContent = usdText(usdAmt);
 }
+
+// ---- Public order references (BST-/ACC-/NUM-...). The internal counter (1, 2, 3...) is predictable and is never shown. ----
+const refOf = o => (o && o.public_id) ? o.public_id : (o && o.id ? '#' + o.id : '');
+/** A reference with a small copy button, so a customer can quote it to support. */
+function refHtml(o, cls) {
+  const r = refOf(o);
+  return `<span class="font-mono ${cls || ''}">${esc(r)}</span><button type="button" class="copy-ref ml-1.5 opacity-60 hover:opacity-100" data-ref="${esc(r)}" title="Copy this ID" aria-label="Copy order ID"><i class="bi bi-clipboard"></i></button>`;
+}
+// capture phase: a click on the copy icon must not also open the row's detail panel
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('.copy-ref'); if (b) { e.stopPropagation(); e.preventDefault(); mpCopy(b.dataset.ref); } }, true);

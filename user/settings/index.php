@@ -365,7 +365,3 @@ include '../../components/client/_user_layout_head.php';
 
 </body>
 </html>
-
-
-
-# File: booster/user/signout/error_log

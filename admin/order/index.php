@@ -342,7 +342,7 @@ function renderTable() {
     tr.addEventListener("click", () => openPanel(order));
     tr.innerHTML = `
       <td class="px-5 py-3 font-mono text-slate-500">#${index + 1}</td>
-      <td class="px-3 py-3 font-mono text-slate-300">${escapeHtml(order.order_id)}</td>
+      <td class="px-3 py-3 font-mono text-slate-300">${escapeHtml(order.public_id || order.order_id)}${order.public_id ? `<div class="text-[11px] text-slate-500">provider ${escapeHtml(order.order_id)}</div>` : ''}</td>
       <td class="px-3 py-3">
         <div class="text-slate-200 max-w-xs truncate">${escapeHtml(order.social_url)}</div>
         <div class="text-xs text-slate-500">${escapeHtml(order.fullname)}</div>
@@ -377,7 +377,7 @@ function applyFilters() {
   const status = document.getElementById("statusFilter").value;
 
   filteredOrders = orders.filter(o => {
-    const haystack = `${o.order_id} ${o.social_url} ${o.fullname} ${o.status}`.toLowerCase();
+    const haystack = `${o.public_id || ''} ${o.order_id} ${o.social_url} ${o.fullname} ${o.status}`.toLowerCase();
     const matchesTerm = !term || haystack.includes(term);
     const matchesStatus = !status || (o.status || '').toLowerCase() === status;
     return matchesTerm && matchesStatus;
@@ -417,7 +417,7 @@ function prettifyKey(key) {
 function openPanel(order) {
   const meta = statusMeta(order.status);
 
-  document.getElementById("panelOrderRef").textContent = `Order ${order.order_id}`;
+  document.getElementById("panelOrderRef").textContent = `Order ${order.public_id || order.order_id}`;
   document.getElementById("panelCustomer").textContent = order.fullname || '—';
   document.getElementById("panelAmount").textContent = fmtMoney(order.order_price);
   document.getElementById("panelDate").textContent = `Placed ${order.created_at}`;
@@ -524,7 +524,7 @@ loadOrders();
     const body = document.getElementById('aBody'); body.innerHTML = '';
     rows.forEach(r => {
       const tr = document.createElement('tr'); tr.className = 'hover:bg-surface/60 cursor-pointer';
-      tr.innerHTML = `<td class="px-5 py-3 font-mono text-slate-500">#${r.id}<div class="text-[11px]">${esc(r.created_at)}</div></td><td class="px-3 py-3">${who(r)}</td>
+      tr.innerHTML = `<td class="px-5 py-3 font-mono text-slate-400">${esc(refOf(r))}<div class="text-[11px] text-slate-500">${esc(r.created_at)}</div></td><td class="px-3 py-3">${who(r)}</td>
         <td class="px-3 py-3"><div class="flex items-center gap-2">${platformIcon(r.platform, 30)}<span class="text-slate-200">${esc(r.product_name)}</span></div></td>
         <td class="px-3 py-3 text-slate-300">${r.quantity}</td>
         <td class="px-3 py-3 font-mono"><div class="text-slate-200">${usd(r.price_usd)}</div><div class="text-xs text-slate-500">cost ${usd(r.cost_usd)}</div></td>
@@ -535,7 +535,7 @@ loadOrders();
     });
   }
   async function showAccount(id) {
-    openP2('Account order #' + id, 'Loading…', '<p class="text-sm text-slate-500">Loading…</p>');
+    openP2('Account order', 'Loading…', '<p class="text-sm text-slate-500">Loading…</p>');
     try {
       const { order: o } = await api('action=account&id=' + id);
       let h = kv('Status', pill(o.status)) + kv('Customer', esc(o.fullname || '—')) + kv('Email', esc(o.email || '—')) + kv('Quantity', o.quantity)
@@ -546,12 +546,12 @@ loadOrders();
           <button id="bSync" class="flex-1 text-sm font-semibold px-4 py-2 rounded-lg border border-line text-slate-200 hover:bg-surface">Check with supplier</button>
           <button id="bRefund" class="flex-1 text-sm font-semibold px-4 py-2 rounded-lg bg-rose-500/15 text-rose-400 hover:bg-rose-500/25">Refund customer</button></div>
           <p class="text-xs text-slate-500 mt-3">Review orders are ones where the supplier did not answer in time. Check the supplier dashboard first, then sync or refund.</p>`;
-      openP2('Account order #' + o.id, o.product_name, h);
+      openP2('Account order ' + refOf(o), o.product_name, h);
       const bs = document.getElementById('bSync'), br = document.getElementById('bRefund');
       if (bs) bs.onclick = async () => { try { const r = await api('action=sync_account', { id }); mpToast('Supplier says: ' + r.supplier_status); loadAccounts(); showAccount(id); } catch (e) { mpToast(e.message, false); } };
       if (br) br.onclick = async () => { if (!confirm('Refund ' + usd(o.price_usd) + ' to the customer and mark this order failed?')) return;
         try { await api('action=refund_account', { id }); mpToast('Refunded'); loadAccounts(); closeP2(); } catch (e) { mpToast(e.message, false); } };
-    } catch (e) { openP2('Account order #' + id, 'Error', `<p class="text-sm text-rose-400">${esc(e.message)}</p>`); }
+    } catch (e) { openP2('Account order', 'Error', `<p class="text-sm text-rose-400">${esc(e.message)}</p>`); }
   }
 
   // ---------- numbers ----------
@@ -573,7 +573,7 @@ loadOrders();
     const body = document.getElementById('nBody'); body.innerHTML = '';
     rows.forEach(r => {
       const tr = document.createElement('tr'); tr.className = 'hover:bg-surface/60';
-      tr.innerHTML = `<td class="px-5 py-3 font-mono text-slate-500">#${r.id}<div class="text-[11px]">${esc(r.created_at)}</div></td><td class="px-3 py-3">${who(r)}</td>
+      tr.innerHTML = `<td class="px-5 py-3 font-mono text-slate-400">${esc(refOf(r))}<div class="text-[11px] text-slate-500">${esc(r.created_at)}</div></td><td class="px-3 py-3">${who(r)}</td>
         <td class="px-3 py-3"><div class="font-mono text-slate-200">+${esc(r.phone_number)}</div><div class="text-xs text-slate-500">${esc(r.service_name)} · ${esc(r.country_name)}</div></td>
         <td class="px-3 py-3 font-mono"><div class="text-slate-200">${usd(r.price_usd)}</div><div class="text-xs text-slate-500">cost ${Number(r.cost_raw).toFixed(2)}</div></td>
         <td class="px-3 py-3">${r.status === 'received' ? gainHtml(r.gain_ngn, r.gain_usd, r.gain_estimated) : '<span class="text-slate-600">&mdash;</span>'}</td>
@@ -596,55 +596,19 @@ loadOrders();
 })();
 </script>
 
+<script>
+(function () {
+  const map = { ACC: ['accounts', 'aSearch'], NUM: ['numbers', 'nSearch'], BST: ['boosts', 'searchInput'] };
+  ['searchInput', 'aSearch', 'nSearch'].forEach(id => document.getElementById(id).addEventListener('input', e => {
+    const m = e.target.value.trim().toUpperCase().match(/^(ACC|NUM|BST)-[A-Z0-9]{8,9}$/);
+    if (!m || map[m[1]][1] === id) return;
+    const [tab, box] = map[m[1]], el = document.getElementById(box);
+    el.value = e.target.value.trim(); e.target.value = '';
+    e.target.dispatchEvent(new Event('input'));
+    document.querySelector('.otab[data-tab="' + tab + '"]').click();
+    el.dispatchEvent(new Event('input'));
+  }));
+})();
+</script>
 </body>
 </html>
-
-
-
-# File: booster/admin/payment/error_log
-
-[11-Dec-2025 19:30:22 UTC] PHP Warning:  Undefined variable $status in /home/yahhhcom/boostyard.com/server/auth/user.php on line 55
-[11-Dec-2025 19:30:26 UTC] PHP Warning:  Undefined variable $status in /home/yahhhcom/boostyard.com/server/auth/user.php on line 55
-[11-Dec-2025 19:30:44 UTC] PHP Warning:  Undefined variable $status in /home/yahhhcom/boostyard.com/server/auth/user.php on line 55
-[11-Dec-2025 20:31:45 UTC] PHP Warning:  Undefined variable $status in /home/yahhhcom/boostyard.com/server/auth/user.php on line 55
-[12-Dec-2025 07:25:23 UTC] PHP Warning:  Undefined variable $status in /home/yahhhcom/boostyard.com/server/auth/user.php on line 55
-[05-Mar-2026 13:39:55 UTC] PHP Fatal error:  Uncaught Error: Call to undefined function mysqli_connect() in /home/yahhhcom/boostyard.com/server/connection.php:51
-Stack trace:
-#0 /home/yahhhcom/boostyard.com/admin/payment/index.php(3): include_once()
-#1 {main}
-  thrown in /home/yahhhcom/boostyard.com/server/connection.php on line 51
-[05-Mar-2026 13:41:25 UTC] PHP Fatal error:  Uncaught Error: Call to undefined function mysqli_connect() in /home/yahhhcom/boostyard.com/server/connection.php:51
-Stack trace:
-#0 /home/yahhhcom/boostyard.com/admin/payment/index.php(3): include_once()
-#1 {main}
-  thrown in /home/yahhhcom/boostyard.com/server/connection.php on line 51
-[06-Mar-2026 07:46:09 UTC] PHP Fatal error:  Uncaught Error: Call to undefined function mysqli_connect() in /home/yahhhcom/boostyard.com/server/connection.php:51
-Stack trace:
-#0 /home/yahhhcom/boostyard.com/admin/payment/index.php(3): include_once()
-#1 {main}
-  thrown in /home/yahhhcom/boostyard.com/server/connection.php on line 51
-[07-Mar-2026 10:38:23 UTC] PHP Fatal error:  Uncaught Error: Call to undefined function mysqli_connect() in /home/yahhhcom/boostyard.com/server/connection.php:51
-Stack trace:
-#0 /home/yahhhcom/boostyard.com/admin/payment/index.php(3): include_once()
-#1 {main}
-  thrown in /home/yahhhcom/boostyard.com/server/connection.php on line 51
-[07-Mar-2026 12:33:23 UTC] PHP Fatal error:  Uncaught Error: Call to undefined function mysqli_connect() in /home/yahhhcom/boostyard.com/server/connection.php:51
-Stack trace:
-#0 /home/yahhhcom/boostyard.com/admin/payment/index.php(3): include_once()
-#1 {main}
-  thrown in /home/yahhhcom/boostyard.com/server/connection.php on line 51
-[07-Mar-2026 19:04:38 UTC] PHP Fatal error:  Uncaught Error: Call to undefined function mysqli_connect() in /home/yahhhcom/boostyard.com/server/connection.php:51
-Stack trace:
-#0 /home/yahhhcom/boostyard.com/admin/payment/index.php(3): include_once()
-#1 {main}
-  thrown in /home/yahhhcom/boostyard.com/server/connection.php on line 51
-[07-Mar-2026 19:04:41 UTC] PHP Fatal error:  Uncaught Error: Call to undefined function mysqli_connect() in /home/yahhhcom/boostyard.com/server/connection.php:51
-Stack trace:
-#0 /home/yahhhcom/boostyard.com/admin/payment/index.php(3): include_once()
-#1 {main}
-  thrown in /home/yahhhcom/boostyard.com/server/connection.php on line 51
-[07-Mar-2026 19:56:42 UTC] PHP Fatal error:  Uncaught Error: Call to undefined function mysqli_connect() in /home/yahhhcom/boostyard.com/server/connection.php:51
-Stack trace:
-#0 /home/yahhhcom/boostyard.com/admin/payment/index.php(3): include_once()
-#1 {main}
-  thrown in /home/yahhhcom/boostyard.com/server/connection.php on line 51

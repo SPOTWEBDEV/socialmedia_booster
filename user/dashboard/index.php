@@ -232,7 +232,7 @@ function renderTable() {
     row.className = "w-full text-left px-6 py-4 flex items-center gap-4 hover:bg-u-surface/60 transition";
 
     row.innerHTML = `
-      <span class="text-xs font-mono text-u-muted shrink-0 w-24 truncate">${order.order_id}</span>
+      <span class="text-xs font-mono text-u-muted shrink-0 w-24 truncate">${order.public_id || order.order_id}</span>
       <span class="flex-1 min-w-0">
         <span class="block text-sm text-u-text truncate">${order.social_url}</span>
         <span class="block text-xs text-u-muted">${order.created_at}</span>
@@ -243,7 +243,7 @@ function renderTable() {
     `;
 
     row.addEventListener("click", () => {
-      window.location.href = "../order/my-order?order_id=" + encodeURIComponent(order.order_id);
+      window.location.href = "../order/my-order?order_id=" + encodeURIComponent(order.public_id || order.order_id);
     });
 
     rows.appendChild(row);
@@ -269,6 +269,7 @@ document.getElementById("searchInput").addEventListener("input", function () {
   filteredOrders = orders.filter(o =>
     (o.social_url || "").toLowerCase().includes(search) ||
     (o.order_id || "").toLowerCase().includes(search) ||
+    (o.public_id || "").toLowerCase().includes(search) ||
     (o.status || "").toLowerCase().includes(search)
   );
   renderTable();

@@ -91,7 +91,8 @@ if (isset($_POST['verify_otp'])) {
         if ($result) {
             if ($entered_otp == $result['otp']) {
                 if (strtotime($result['otp_expiry']) > time()) {
-                    echo "<script>window.location.href = '?step=3';</script>";
+                    $_SESSION['reset_verified'] = $email;
+echo "<script>window.location.href = '?step=3';</script>";
                     exit;
                 } else {
                     $flashMessage = "OTP has expired.";
@@ -125,7 +126,7 @@ if (isset($_POST['change_password'])) {
     } elseif ($password !== $confirm) {
         $flashMessage = "Passwords do not match.";
         $flashType = 'error';
-    } elseif (!isset($_SESSION['reset_email'])) {
+    } elseif (!isset($_SESSION['reset_email']) || ($_SESSION['reset_verified'] ?? '') !== $_SESSION['reset_email']) {
         $flashMessage = "Session expired. Please try again.";
         $flashType = 'error';
     } else {

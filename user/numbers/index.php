@@ -142,7 +142,7 @@ function cardHtml(n) {
   return `<div class="bg-u-card border border-u-line rounded-2xl overflow-hidden ${waiting || n.sms_code ? '' : 'opacity-75'}" data-id="${n.id}">
     <div class="px-5 py-4 flex items-start gap-3">${platformIcon(n.service_name, 40)}
       <div class="min-w-0 flex-1"><p class="text-sm font-semibold text-u-text truncate">${esc(n.service_name || 'Service')}</p>
-        <p class="text-xs text-u-muted">${esc(n.country_name || '')} · ${usd(n.price_usd)}</p></div>
+        <p class="text-xs text-u-muted">${esc(n.country_name || '')} · ${usd(n.price_usd)} · ${refHtml(n)}</p></div>
       <span class="text-[11px] font-semibold px-2.5 py-1 rounded-full border ${chip(n.status)}">${esc(label(n.status))}</span></div>
     <div class="px-5 pb-4 space-y-3">
       <div class="flex items-center justify-between gap-2"><code class="font-mono text-base text-u-text">+${esc(n.phone_number)}</code>

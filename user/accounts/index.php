@@ -146,7 +146,7 @@ document.getElementById('buyBtn').onclick = async function () {
   try {
     const body = mode === 'pick' ? { product_id: current.id, inventory_item_ids: [...picked] } : { product_id: current.id, quantity: count() };
     const r = await mpApi('accounts.php?action=buy', { method: 'POST', body });
-    window.location.href = './orders/?open=' + r.order_id;
+    window.location.href = './orders/?open=' + (r.public_id || r.order_id);
   } catch (e) { mpToast(e.message, false); this.disabled = false; }
 };
 load();

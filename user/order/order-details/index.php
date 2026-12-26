@@ -10,7 +10,9 @@ $api = new Api($api_key);
 
 $flashError = '';
 
-include_once '../../../server/profit.php';   // gain snapshot saved with each order
+include_once '../../../server/profit.php';
+include_once '../../../server/public_id.php';
+include_once '../../../server/marketplace.php';   // gain snapshot saved with each order
 
 // Fetch site price
 $get = mysqli_query($connection, "SELECT sitePrice FROM admin WHERE id = 1");
@@ -46,73 +48,42 @@ if (isset($_POST['send_message'])) {
         $sub_price   = round($thirdPartyPrice, 4);
         $order_price = round($thirdPartyPrice + $siteFee, 4);
 
-        if ($order_price <= $balance) {
+        if (!wallet_debit($connection, (int) $id, $order_price)) {
+    $flashError = "Insufficient balance. Please fund your wallet first.";
+} else {
+    $order = $api->order(['service' => $service_id, 'link' => $social_url, 'quantity' => $quantity]);
 
-            $order = $api->order([
-                'service'  => $service_id,
-                'link'     => $social_url,
-                'quantity' => $quantity
-            ]);
-
-            if (isset($order->error)) {
-
-                $flashError = "API error: " . htmlspecialchars($order->error);
-
-            } elseif (isset($order->order)) {
-
-                $orderId = $order->order;
-
-                // The gain (site fee) is saved in dollars AND naira, at today's rate, and never recalculated later.
-                $gain = profit_snapshot($order_price, $sub_price);
-
-                if (profit_has_columns($connection, 'user_orders')) {
-                    $stmt = $connection->prepare("
-                        INSERT INTO user_orders (
-                            user, service_id, order_name, sub_price, order_price, 
-                            order_category, social_url, message, quanity, order_id,
-                            cost_usd, gain_usd, gain_ngn, rate_used
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ");
-                    $stmt->bind_param(
-                        "sissdssssidddd",
-                        $id, $service_id, $order_name, $sub_price, $order_price,
-                        $order_category, $social_url, $message, $quantity, $orderId,
-                        $gain['cost_usd'], $gain['gain_usd'], $gain['gain_ngn'], $gain['rate_used']
-                    );
-                } else {   // migration 007 not run yet: keep orders working exactly as before
-                    $stmt = $connection->prepare("
-                        INSERT INTO user_orders (
-                            user, service_id, order_name, sub_price, order_price, 
-                            order_category, social_url, message, quanity, order_id
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ");
-                    $stmt->bind_param(
-                        "sissdssssi",
-                        $id, $service_id, $order_name, $sub_price, $order_price,
-                        $order_category, $social_url, $message, $quantity, $orderId
-                    );
-                }
-
-                if ($stmt->execute()) {
-
-                    $deduct = $connection->prepare("UPDATE users SET balance = balance - ? WHERE id = ?");
-                    $deduct->bind_param("ds", $order_price, $id);
-                    $deduct->execute();
-
-                    echo "<script>window.location.href = '../my-order/?placed=" . urlencode($orderId) . "';</script>";
-                    exit;
-
-                } else {
-                    $flashError = "Error saving your order. Please try again.";
-                }
-
+    if (isset($order->error)) {
+        wallet_credit($connection, (int) $id, $order_price);
+        $flashError = "API error: " . htmlspecialchars($order->error);
+    } elseif (!isset($order->order)) {
+        app_log('error', 'orders', 'Boost order outcome unknown, customer charged: check with the provider', ['user' => $id, 'service' => $service_id, 'link' => $social_url, 'quantity' => $quantity, 'charged_usd' => $order_price]);
+        $flashError = "We could not confirm your order. Please don't submit it again; contact support.";
+    } else {
+        $orderId = $order->order;
+        $gain = profit_snapshot($order_price, $sub_price);
+        try {
+            if (profit_has_columns($connection, 'user_orders')) {
+                $stmt = $connection->prepare("INSERT INTO user_orders (user, service_id, order_name, sub_price, order_price, order_category, social_url, message, quanity, order_id, cost_usd, gain_usd, gain_ngn, rate_used) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+                $stmt->bind_param("sissdssssidddd", $id, $service_id, $order_name, $sub_price, $order_price, $order_category, $social_url, $message, $quantity, $orderId, $gain['cost_usd'], $gain['gain_usd'], $gain['gain_ngn'], $gain['rate_used']);
             } else {
-                $flashError = "We received an unexpected response from the provider. Please try again.";
+                $stmt = $connection->prepare("INSERT INTO user_orders (user, service_id, order_name, sub_price, order_price, order_category, social_url, message, quanity, order_id) VALUES (?,?,?,?,?,?,?,?,?,?)");
+                $stmt->bind_param("sissdssssi", $id, $service_id, $order_name, $sub_price, $order_price, $order_category, $social_url, $message, $quantity, $orderId);
             }
-
-        } else {
-            $flashError = "Insufficient balance. Please fund your wallet first.";
+            $saved = $stmt->execute();
+            if ($saved) public_id_assign($connection, 'user_orders', 'BST', (int) $stmt->insert_id);
+        } catch (Throwable $e) {
+            app_log_exception($e, 'orders', ['stage' => 'save order']);
+            $saved = false;
         }
+        if ($saved) {
+            echo "<script>window.location.href = '../my-order/?placed=1';</script>";
+            exit;
+        }
+        app_log('critical', 'orders', 'Provider accepted an order that could not be saved', ['user' => $id, 'provider_order' => $orderId, 'charged_usd' => $order_price]);
+        $flashError = "Your order was placed but we could not save it. Please contact support.";
+    }
+}
     }
 }
 

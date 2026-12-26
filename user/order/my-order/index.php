@@ -292,7 +292,7 @@ function renderTable() {
     tr.addEventListener("click", () => openPanel(order));
     tr.innerHTML = `
       <td class="px-5 py-3 font-mono text-slate-500">#${index + 1}</td>
-      <td class="px-3 py-3 font-mono text-slate-500">${escapeHtml(order.order_id)}</td>
+      <td class="px-3 py-3 font-mono text-slate-500">${escapeHtml(order.public_id || order.order_id)}<button type="button" class="copy-ref ml-1.5 opacity-60 hover:opacity-100" data-ref="${escapeHtml(order.public_id || order.order_id)}" title="Copy this ID" aria-label="Copy order ID"><i class="bi bi-clipboard"></i></button></td>
       <td class="px-3 py-3">
         <div class="text-slate-500 max-w-xs truncate">${escapeHtml(order.social_url)}</div>
         <div class="text-xs text-slate-500">${escapeHtml(order.fullname)}</div>
@@ -326,7 +326,7 @@ function applyFilters() {
   const status = document.getElementById("statusFilter").value;
 
   filteredOrders = orders.filter(o => {
-    const haystack = `${o.order_id} ${o.social_url} ${o.fullname} ${o.status}`.toLowerCase();
+    const haystack = `${o.public_id || ''} ${o.order_id} ${o.social_url} ${o.fullname} ${o.status}`.toLowerCase();
     const matchesTerm = !term || haystack.includes(term);
     const matchesStatus = !status || (o.status || '').toLowerCase() === status;
     return matchesTerm && matchesStatus;
@@ -366,7 +366,7 @@ function prettifyKey(key) {
 function openPanel(order) {
   const meta = statusMeta(order.status);
 
-  document.getElementById("panelOrderRef").textContent = `Order ${order.order_id}`;
+  document.getElementById("panelOrderRef").textContent = `Order ${order.public_id || order.order_id}`;
   document.getElementById("panelCustomer").textContent = order.fullname || '—';
   document.getElementById("panelAmount").textContent = fmtMoney(order.order_price);
   document.getElementById("panelDate").textContent = `Placed ${order.created_at}`;
@@ -463,7 +463,7 @@ loadOrders();
       document.getElementById('accEmpty').classList.toggle('hidden', r.data.length > 0);
       r.data.forEach(o => {
         const tr = document.createElement('tr'); tr.className = 'hover:bg-u-surface/60 cursor-pointer';
-        tr.innerHTML = `<td class="px-5 py-3 font-mono text-u-muted">#${o.id}<div class="text-[11px]">${esc(o.created_at)}</div></td>
+        tr.innerHTML = `<td class="px-5 py-3 text-u-muted">${refHtml(o)}<div class="text-[11px]">${esc(o.created_at)}</div></td>
           <td class="px-3 py-3"><div class="flex items-center gap-2">${platformIcon(o.platform, 32)}<span class="text-u-text">${esc(o.product_name)}</span></div></td>
           <td class="px-3 py-3 text-u-text">${o.quantity}</td><td class="px-3 py-3 font-mono text-u-text">${usd(o.price_usd)}</td>
           <td class="px-3 py-3">${pill(o.status)}</td>
@@ -473,21 +473,21 @@ loadOrders();
     } catch (e) { mpToast(e.message, false); }
   }
   async function showAccount(id) {
-    openP2('Account order #' + id, 'Loading…', '<p class="text-sm text-u-muted">Loading…</p>');
+    openP2('Account order', 'Loading…', '<p class="text-sm text-u-muted">Loading…</p>');
     try {
       const { order: o } = await mpApi('accounts.php?action=order&id=' + id);
       let h = kv('Status', pill(o.status).replace(/font-mono/g, '')) + kv('Paid', usd(o.price_usd)) + kv('Placed', esc(o.created_at));
       if (o.status !== 'completed') {
-        h += `<p class="text-sm text-u-muted mt-4">This order is ${esc(o.status)}. Login details appear as soon as the supplier confirms. If it stays like this for over 15 minutes, open a support ticket with order #${o.id}.</p>`;
+        h += `<p class="text-sm text-u-muted mt-4">This order is ${esc(o.status)}. Login details appear as soon as the supplier confirms. If it stays like this for over 15 minutes, open a support ticket with order ${esc(refOf(o))}.</p>`;
       } else {
         h += '<p class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 my-4">Change the password and recovery details after your first login.</p>';
         o.items.forEach((it, i) => h += `<div class="border border-u-line rounded-xl p-4 mb-3"><p class="text-xs text-u-muted mb-2">${esc(it.public_data)}</p>
           <div class="flex items-start gap-2"><code id="c${i}" class="flex-1 break-all text-xs bg-u-surface rounded-lg px-3 py-2 font-mono">${esc(it.credential)}</code>
           <button data-i="${i}" class="cpy shrink-0 text-xs font-semibold px-3 py-2 rounded-lg border border-u-line hover:bg-u-surface">Copy</button></div></div>`);
       }
-      openP2('Account order #' + o.id, o.product_name, h);
+      openP2('Account order ' + refOf(o), o.product_name, h);
       document.querySelectorAll('#p2Body .cpy').forEach(b => b.onclick = () => mpCopy(document.getElementById('c' + b.dataset.i).textContent));
-    } catch (e) { openP2('Account order #' + id, 'Error', `<p class="text-sm text-rose-600">${esc(e.message)}</p>`); }
+    } catch (e) { openP2('Account order', 'Error', `<p class="text-sm text-rose-600">${esc(e.message)}</p>`); }
   }
 
   const numPg = { page: 1 };
@@ -500,7 +500,7 @@ loadOrders();
       document.getElementById('numEmpty').classList.toggle('hidden', r.data.length > 0);
       r.data.forEach(n => {
         const tr = document.createElement('tr'); tr.className = 'hover:bg-u-surface/60 cursor-pointer';
-        tr.innerHTML = `<td class="px-5 py-3 font-mono text-u-text">+${esc(n.phone_number)}<div class="text-[11px] text-u-muted">${esc(n.created_at)}</div></td>
+        tr.innerHTML = `<td class="px-5 py-3 font-mono text-u-text">+${esc(n.phone_number)}<div class="text-[11px] text-u-muted">${refHtml(n)} · ${esc(n.created_at)}</div></td>
           <td class="px-3 py-3"><div class="flex items-center gap-2">${platformIcon(n.service_name, 30)}<span class="text-u-text">${esc(n.service_name)}</span></div><div class="text-[11px] text-u-muted">${esc(n.country_name)}</div></td>
           <td class="px-3 py-3">${pill(n.status)}</td><td class="px-3 py-3 font-mono text-u-text">${usd(n.price_usd)}</td>
           <td class="px-3 py-3 text-right"><span class="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-u-line text-u-muted"><i class="bi bi-chat-text"></i> View</span></td>`;
@@ -513,7 +513,7 @@ loadOrders();
     if (n.sms_code) h += `<div class="flex items-center justify-between gap-3 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 mt-4"><span class="font-mono text-2xl font-bold tracking-widest text-emerald-700">${esc(n.sms_code)}</span><button class="text-xs font-semibold px-3 py-1.5 rounded-lg border border-emerald-300 text-emerald-700" onclick="mpCopy('${esc(n.sms_code)}')">Copy</button></div>`;
     else if (n.status === 'waiting') h += `<p class="text-sm text-u-muted mt-4">Still waiting for the SMS.</p><a href="${MP.base}user/numbers/" class="inline-flex mt-2 text-sm font-semibold text-blue-600">Open the live page</a>`;
     else h += '<p class="text-sm text-u-muted mt-4">No code arrived for this number and your wallet was refunded.</p>';
-    openP2('Number #' + n.id, '+' + n.phone_number, h);
+    openP2('Number ' + refOf(n), '+' + n.phone_number, h);
   }
 
   const want = new URLSearchParams(location.search).get('tab');

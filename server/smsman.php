@@ -7,7 +7,11 @@ class SmsManException extends RuntimeException {
     public ?string $errorCode;
     /** true = SMS-Man definitely refused (safe to refund). false = outcome unknown (timeout / 5xx). */
     public bool $definite;
-    public function __construct(string $m, bool $definite, ?string $errorCode = null) { parent::__construct($m); $this->definite = $definite; $this->errorCode = $errorCode; }
+    public int $http;        // HTTP status of SMS-Man's answer (0 = no answer)
+    public string $detail;   // the start of SMS-Man's raw answer, for admins and the log
+    public function __construct(string $m, bool $definite, ?string $errorCode = null, int $http = 0, string $detail = '') {
+        parent::__construct($m); $this->definite = $definite; $this->errorCode = $errorCode; $this->http = $http; $this->detail = $detail;
+    }
 }
 
 class SmsManClient {
@@ -34,12 +38,18 @@ class SmsManClient {
         $ctx = ['supplier' => 'SMS-Man', 'endpoint' => $path, 'params' => $logParams, 'http' => $code, 'ms' => (int) round((microtime(true) - $t0) * 1000)];
         if ($res === false) {
             app_log('error', 'smsman', "$path: no answer from SMS-Man", $ctx + ['curl_error' => $err]);
-            throw new SmsManException('SMS-Man unreachable: ' . $err, false);
+            throw new SmsManException('SMS-Man unreachable: ' . $err, false, null, 0, $err);
         }
         $json = json_decode($res, true);
+        $text = trim($res, " \t\r\n\"'");
+        if (!is_array($json) && $code < 500 && $text !== '' && strlen($text) <= 200 && strpos(ltrim($res), '<') !== 0) {
+            // A short plain-text answer such as NO_NUMBERS is a refusal, not a glitch.
+            app_log('warning', 'smsman', "$path answered with plain text: $text", $ctx + ['body' => $text]);
+            throw new SmsManException($text, true, strtolower(trim(preg_replace('/\W+/', '_', $text), '_')), $code, $text);
+        }
         if ($code >= 500 || !is_array($json)) {
             app_log('error', 'smsman', "$path: HTTP $code, " . (is_array($json) ? 'server error' : 'answer is not JSON'), $ctx + ['body' => substr($res, 0, 1500)]);
-            throw new SmsManException('SMS-Man error (' . $code . ')', false);
+            throw new SmsManException('SMS-Man error (' . $code . ')', false, null, $code, substr($res, 0, 300));
         }
         app_log('debug', 'smsman', "$path -> HTTP $code", $ctx);
         return $json;
@@ -51,7 +61,7 @@ class SmsManClient {
             $msg = $j['error_msg'] ?? ($j['error_code'] ?? 'SMS-Man refused the request');
             if (is_array($msg)) $msg = implode(', ', array_map('strval', array_filter($msg, 'is_scalar')));
             app_log('warning', 'smsman', "$path refused: " . (string) $msg, ['supplier' => 'SMS-Man', 'endpoint' => $path, 'params' => $params, 'error_code' => $j['error_code'] ?? null, 'raw_answer' => json_encode($j)]);
-            throw new SmsManException((string) $msg, true, isset($j['error_code']) ? (string) $j['error_code'] : null);
+            throw new SmsManException((string) $msg, true, isset($j['error_code']) ? (string) $j['error_code'] : null, 200, substr(json_encode($j), 0, 300));
         }
         return $j;
     }
@@ -130,8 +140,14 @@ class SmsManClient {
     /** @return array{request_id:int,number:string} */
     public function getNumber(int $countryId, int $applicationId): array {
         $j = $this->call('get-number', ['country_id' => $countryId, 'application_id' => $applicationId]);
-        if (empty($j['request_id']) || empty($j['number'])) throw new SmsManException('SMS-Man returned no number.', false);
-        return ['request_id' => (int) $j['request_id'], 'number' => (string) $j['number']];
+        // The docs say request_id + number; accept the other names such APIs use, so a purchase SMS-Man has already billed is never thrown away.
+        $id  = $j['request_id'] ?? $j['id'] ?? $j['requestId'] ?? null;
+        $num = $j['number'] ?? $j['phone'] ?? $j['phone_number'] ?? $j['msisdn'] ?? null;
+        if (is_numeric($id) && (int) $id > 0 && is_scalar($num) && trim((string) $num) !== '') return ['request_id' => (int) $id, 'number' => trim((string) $num)];
+        $raw = substr(json_encode($j), 0, 400);
+        app_log('error', 'smsman', 'get-number answered, but without a usable request id and number: ' . $raw, ['supplier' => 'SMS-Man', 'raw_answer' => $raw]);
+        if (is_numeric($id) && (int) $id > 0) { try { $this->setStatus((int) $id, 'reject'); } catch (Throwable $e) { /* logged by the client */ } }   // an allocation we cannot hand over: cancel it so we are not billed
+        throw new SmsManException('SMS-Man answered without a number', false, null, 200, $raw);
     }
     /** @return array{code:?string,waiting:bool} */
     public function getSms(int $requestId): array {

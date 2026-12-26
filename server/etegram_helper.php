@@ -116,7 +116,6 @@ if (!function_exists('etegram_verify_deposit')) {
         // on the wording it's documented to return.
         $normalized = strtolower(trim($response));
 
-        echo "Etegram verify response: $normalized\n"; // debug
 
         $receivedNotYet = strpos($normalized, "hasn't been recieved") !== false
             || strpos($normalized, "hasn't been received") !== false

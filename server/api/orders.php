@@ -106,8 +106,8 @@ function order_filters(string $q, ?int $userId): array
     if ($userId !== null) { $where[] = 'user_orders.user = ?'; $types .= 'i'; $params[] = $userId; }
     if ($q !== '') {
         $like = like_arg($q);
-        $clause = 'user_orders.order_id LIKE ? OR user_orders.order_name LIKE ? OR user_orders.social_url LIKE ?';
-        $types .= 'sss'; array_push($params, $like, $like, $like);
+        $clause = 'user_orders.order_id LIKE ? OR user_orders.order_name LIKE ? OR user_orders.social_url LIKE ? OR user_orders.public_id LIKE ?';
+        $types .= 'ssss'; array_push($params, $like, $like, $like, $like);
         if ($userId === null) { $clause .= ' OR users.fullname LIKE ?'; $types .= 's'; $params[] = $like; }
         if (ctype_digit($q))  { $clause .= ' OR user_orders.id = ?';    $types .= 'i'; $params[] = (int) $q; }
         $where[] = "($clause)";

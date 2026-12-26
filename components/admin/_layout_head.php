@@ -19,7 +19,9 @@ $navItems = [
     ['label' => 'Support',         'icon' => 'bi-headset',   'href' => $domain . 'admin/support'],
     ['label' => 'Email Campaign',  'icon' => 'bi-envelope',  'href' => $domain . 'admin/reach'],
     ['label' => 'Error Logs',      'icon' => 'bi-bug',       'href' => $domain . 'admin/logs'],
-    ['label' => 'Settings',        'icon' => 'bi-gear',      'href' => $domain . 'admin/setting'],
+    ['label' => 'Webhooks', 'icon' => 'bi-broadcast', 'href' => $domain . 'admin/webhooks'],
+    
+['label' => 'Settings',        'icon' => 'bi-gear',      'href' => $domain . 'admin/setting'],
 ];
 ?>
 <!DOCTYPE html>

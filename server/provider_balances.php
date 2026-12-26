@@ -43,6 +43,7 @@ function provider_balances($boostApi): array {
     return [
         ['label' => 'Boosting balance',        'value' => _bal_fmt($boost), 'ok' => $boost['ok'], 'icon' => 'bi-rocket-takeoff', 'color' => 'blue',    'hint' => 'Boosting provider', 'low' => $boost['ok'] && (float) $boost['amount'] <= 0],
         ['label' => 'Social accounts balance', 'value' => _bal_fmt($acct),  'ok' => $acct['ok'],  'icon' => 'bi-person-badge',   'color' => 'violet',  'hint' => 'Accounts supplier', 'low' => $acct['ok'] && (float) $acct['amount'] <= 0],
-        ['label' => 'Virtual numbers balance', 'value' => _bal_fmt($phone), 'ok' => $phone['ok'], 'icon' => 'bi-phone',          'color' => 'emerald', 'hint' => 'SMS-Man', 'low' => $phone['ok'] && (float) $phone['amount'] <= 0],
+        ['label' => 'Virtual numbers balance', 'value' => _bal_fmt($phone), 'ok' => $phone['ok'], 'icon' => 'bi-phone',          'color' => 'emerald', 'hint' => 'SMS-Man', 'low' => $phone['ok'] && (float) $phone['amount'] < (float) ($_ENV['SMSMAN_MIN_BALANCE_USD'] ?? 10),
+         'alert' => 'Below $' . ($_ENV['SMSMAN_MIN_BALANCE_USD'] ?? 10) . ': SMS-Man purchases will not work. Top up now.'],
     ];
 }

@@ -100,7 +100,12 @@ include '../../components/admin/_layout_head.php';
 
     <p class="text-sm text-slate-400 mb-6">A snapshot of your platform right now.</p>
 
-    <!-- ===================== PROVIDER BALANCES ===================== -->
+        <?php foreach ($providerBalances as $pb): if (empty($pb['low']) || empty($pb['alert'])) continue; ?>
+      <div role="alert" class="mb-6 rounded-2xl border border-rose-500/40 bg-rose-500/10 px-5 py-4 text-sm text-rose-300">
+        <b><?php echo htmlspecialchars($pb['label'] . ': ' . $pb['value']); ?>.</b> <?php echo htmlspecialchars($pb['alert']); ?>
+      </div>
+    <?php endforeach; ?>
+<!-- ===================== PROVIDER BALANCES ===================== -->
     <div class="mb-8">
       <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">Provider balances</p>
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -111,9 +116,9 @@ include '../../components/admin/_layout_head.php';
             </div>
             <div class="min-w-0">
               <p class="text-xs text-slate-500 mb-1 truncate"><?php echo htmlspecialchars($pb['label']); ?></p>
-              <p class="font-display text-xl font-semibold <?php echo $pb['ok'] ? 'text-white' : 'text-slate-500'; ?>"><?php echo htmlspecialchars($pb['value']); ?></p>
+              <p class="font-display text-xl font-semibold <?php echo !empty($pb['low']) ? 'text-rose-500 animate-pulse' : ($pb['ok'] ? 'text-white' : 'text-slate-500'); ?>"><?php echo htmlspecialchars($pb['value']); ?></p>
               <?php if (!$pb['ok']): ?><p class="text-[11px] text-amber-400/80 mt-0.5">Unavailable · check API keys</p>
-              <?php elseif (!empty($pb['low'])): ?><p class="text-[11px] text-rose-400 mt-0.5"><i class="bi bi-exclamation-triangle"></i> Empty: top up to keep selling</p>
+              <?php elseif (!empty($pb['low'])): ?><p class="text-[11px] text-rose-400 mt-0.5"><i class="bi bi-exclamation-triangle"></i> <?php echo htmlspecialchars($pb['alert'] ?? 'Empty: top up to keep selling'); ?></p>
               <?php else: ?><p class="text-[11px] text-slate-600 mt-0.5"><?php echo htmlspecialchars($pb['hint']); ?></p><?php endif; ?>
             </div>
           </div>
