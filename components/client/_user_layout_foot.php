@@ -101,36 +101,15 @@ function showToast(message, type = "success") {
    }
  </style>
  <!-- Floating Support Buttons -->
+ <?php require_once __DIR__ . '/../../server/support_links.php'; ?>
  <div class="support-float-container">
-
-   <div class="support-tooltip" id="tooltip-text">Join WhatsApp Community</div>
-
-   <!-- WhatsApp Button -->
-   <a href="https://wa.me/+2349164687839"
-     target="_blank"
-     class="support-btn whatsapp"
-     onmouseover="showTooltip('Send us a message on WhatsApp')"
-     onmouseout="hideTooltip()">
-     <i class="bi bi-whatsapp"></i>
+   <div class="support-tooltip" id="tooltip-text"></div>
+   <?php foreach (support_links($connection) as $key => $s): if (!$s['on'] || $s['url'] === '') continue; ?>
+   <a href="<?php echo htmlspecialchars($s['url']); ?>" target="_blank" rel="noopener" class="support-btn <?php echo $s['class']; ?>"
+     onmouseover="showTooltip('<?php echo $s['tip']; ?>')" onmouseout="hideTooltip()" aria-label="<?php echo $s['label']; ?>">
+     <i class="bi bi-<?php echo $key; ?>"></i>
    </a>
-
-   <!-- Telegram Button -->
-   <a href="https://t.me/Boostyard01"
-     target="_blank"
-     class="support-btn telegram"
-     onmouseover="showTooltip('Join Telegram Community')"
-     onmouseout="hideTooltip()">
-     <i class="bi bi-telegram"></i>
-   </a>
-
-   <a href="https://www.facebook.com/share/1DJZ3Ppiwv/?mibextid=wwXIfr"
-     target="_blank"
-     class="support-btn telegram"
-     onmouseover="showTooltip('Join Facebook Group')"
-     onmouseout="hideTooltip()">
-     <i class="bi bi-facebook"></i>
-   </a>
-
+   <?php endforeach; ?>
  </div>
 
  <script>

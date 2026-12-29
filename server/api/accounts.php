@@ -61,14 +61,22 @@ try {
         if (!$prod) json_out(['success' => false, 'message' => 'This product is no longer listed.'], 404);
         $unit = usd_from_minor(sj_unit_minor($sujan, $prod, $pid));
         $opts = []; $available = flat_int($prod['available_stock'] ?? $prod['stock'] ?? 0); $note = '';
-        try {   // the preview list is a nice-to-have: if the supplier cannot give it, the customer can still buy by quantity
-            $s = $sujan->stock($pid);
+        $cache = sys_get_temp_dir() . '/by_stock_' . $pid . '.json';
+        $s = null;
+        try { $s = $sujan->stock($pid); @file_put_contents($cache, json_encode($s), LOCK_EX); }
+        catch (SujanException $e) {   // supplier slow or down: use a recent copy if there is one
+            if (is_file($cache) && time() - filemtime($cache) < 600) $s = json_decode((string) file_get_contents($cache), true);
+            if (!$s) $note = 'Account previews are unavailable right now. Try again, or buy by quantity.';
+        }
+        if ($s) {
             $available = flat_int($s['data']['available_stock'] ?? $available);
-            $opts = array_values(array_filter(array_map(fn($o) => isset($o['id']) ? ['id' => (int)$o['id'],
-            'public_id' => $o['public_id'], 'public_data' => flat_text($o['public_data'] ?? ''), 'preview' => is_array($o['preview'] ?? null) ? $o['preview'] : []] : null,
-                                      $s['data']['options'] ?? [])));
-        } catch (SujanException $e) { $note = 'Account previews are unavailable right now. You can still buy by quantity.'; }
-        json_out(['success' => true, 'available' => $available, 'unit_usd' => $unit, 'options' => $opts, 'note' => $note]);
+            foreach (($s['data']['options'] ?? []) as $o) {
+                if (!isset($o['id'])) continue;
+                $opts[] = ['id' => (int) $o['id'], 'public_data' => flat_text($o['public_data'] ?? ''), 'preview' => is_array($o['preview'] ?? null) ? $o['preview'] : []];
+            }
+        }
+        json_out(['success' => true, 'available' => $available, 'unit_usd' => $unit, 'options' => $opts, 'note' => $note,
+                  'description' => trim(strip_tags(flat_text($prod['description'] ?? '')))]);
     }
 
     case 'debug': {   // admin only: raw supplier answers for one product, to see exactly why a call fails
@@ -176,7 +184,7 @@ try {
         }
         $items = $o['status'] === 'completed' ? (json_decode(dec_data($o['items_enc']) ?? '[]', true) ?: []) : [];
         json_out(['success' => true, 'order' => [
-            'id' => (int)$o['id'], 'product_name' => $o['product_name'], 'platform' => $o['platform'],
+            'id' => (int)$o['id'], 'public_id' => $o['public_id'], 'product_name' => $o['product_name'], 'platform' => $o['platform'],
             'status' => $o['status'], 'price_usd' => $o['price_usd'], 'created_at' => $o['created_at'],
             'items' => array_map(fn($i) => ['public_data' => $i['public_data'] ?? '', 'credential' => $i['credential'] ?? ''], $items),
         ]]);

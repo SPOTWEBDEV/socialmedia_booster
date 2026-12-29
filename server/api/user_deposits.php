@@ -31,6 +31,14 @@ while ($row = mysqli_fetch_assoc($result)) {
     $rows[] = $row;
 }
 
-echo json_encode(['success' => true, 'data' => $rows]);
+$log = [];
+try {
+    $q = mysqli_prepare($connection, "SELECT old_balance, new_balance, admin_id, created_at FROM balance_log WHERE user_id = ? ORDER BY id DESC LIMIT 20");
+    mysqli_stmt_bind_param($q, "i", $userId);
+    mysqli_stmt_execute($q);
+    $log = mysqli_fetch_all(mysqli_stmt_get_result($q), MYSQLI_ASSOC);
+} catch (Throwable $e) { /* no manual change recorded yet, so the table does not exist */ }
+
+echo json_encode(['success' => true, 'data' => $rows, 'log' => $log]);
 
 mysqli_stmt_close($stmt);

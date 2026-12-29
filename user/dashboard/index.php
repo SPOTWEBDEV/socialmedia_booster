@@ -39,7 +39,7 @@ include '../../components/client/_user_layout_head.php';
     <!-- Stat cards -->
     <div class="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
 
-      <div class="bg-u-card border border-u-line rounded-2xl px-5 py-5 flex items-center gap-3 shadow-sm">
+      <div class="col-span-2 lg:col-span-1 bg-u-card border border-u-line rounded-2xl px-5 py-5 flex items-center gap-3 shadow-sm">
         <div class="w-11 h-11 rounded-full bg-emerald-50 flex items-center justify-center text-emerald-600 text-lg shrink-0">
           <i class="bi bi-currency-dollar"></i>
         </div>
@@ -170,6 +170,10 @@ function statusStyle(status) {
   return STATUS_STYLES[key] || { label: status || "Unknown", classes: "bg-slate-100 text-slate-500 border-slate-200" };
 }
 
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
 function loadOrders() {
   const formData = new FormData();
   formData.append("action", "fetchUserOrders");
@@ -196,6 +200,7 @@ function loadOrders() {
 function populateStatusCategory() {
   const statuses = [...new Set(orders.map(o => (o.status || "").toLowerCase()))].filter(Boolean);
   const select = document.getElementById("categoryFilter");
+  select.length = 1;   // keep only "All statuses", so options are not repeated
   statuses.forEach(status => {
     const opt = document.createElement("option");
     opt.value = status;
@@ -234,7 +239,7 @@ function renderTable() {
     row.innerHTML = `
       <span class="text-xs font-mono text-u-muted shrink-0 w-24 truncate">${order.public_id || order.order_id}</span>
       <span class="flex-1 min-w-0">
-        <span class="block text-sm text-u-text truncate">${order.social_url}</span>
+        <span class="block text-sm text-u-text truncate">${esc(order.social_url)}</span>
         <span class="block text-xs text-u-muted">${order.created_at}</span>
       </span>
       <span class="shrink-0 text-sm text-u-text font-medium hidden sm:block">${money(order.order_price)}</span>

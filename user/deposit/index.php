@@ -243,7 +243,7 @@ include '../../components/client/_user_layout_head.php';
               class="w-full border border-u-line rounded-xl px-4 py-3 text-sm text-u-text focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400 transition bg-u-bg">
               <option value="">Select method</option>
               <option value="etegram">Automatic Bank Transfer (Etegram)</option>
-              <option value="crypto">Crypto (USDT)</option>
+              <option value="crypto">Crypto</option>
               <!-- <option value="manual">Manual Bank Payment</option> -->
             </select>
           </div>

@@ -138,7 +138,7 @@ include '../../components/admin/_layout_head.php';
 
           <form method="POST" id="balanceForm" class="mb-4">
             <input type="hidden" name="user_id" id="balanceUserId" value="">
-            <label class="text-xs text-slate-400 mb-1.5 block">Set balance</label>
+            <label class="text-xs text-slate-400 mb-1.5 block">Set balance (US dollars, not naira)</label>
             <div class="flex gap-2">
               <input type="number" step="0.01" name="balance" id="balanceInput" required placeholder="0.00"
                 class="flex-1 bg-surface border border-line rounded-lg px-3 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition font-mono" />
@@ -161,7 +161,12 @@ include '../../components/admin/_layout_head.php';
           </form>
         </div>
 
-        <!-- Deposit history -->
+                <div class="border-t border-line pt-5">
+          <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">Manual balance changes</p>
+          <div id="balanceLog" class="space-y-2 text-sm text-slate-400">Loading…</div>
+        </div>
+        
+<!-- Deposit history -->
         <div class="border-t border-line pt-5">
           <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">Deposit history</p>
           <div id="depositList" class="space-y-2">
@@ -381,6 +386,12 @@ document.getElementById("panelBackdrop").addEventListener("click", closePanel);
 // ===================================================
 //  DEPOSIT HISTORY (per user, loaded on panel open)
 // ===================================================
+function showBalanceLog(rows) {
+  document.getElementById("balanceLog").innerHTML = (rows || []).length ? rows.map(r => `<div class="bg-surface border border-line rounded-lg px-3 py-2">
+    <p class="font-mono text-slate-200">${fmtMoney(r.old_balance)} &rarr; ${fmtMoney(r.new_balance)}</p>
+    <p class="text-xs text-slate-500">${escapeHtml(r.created_at)} · admin #${escapeHtml(r.admin_id)}</p></div>`).join('') : 'None recorded.';
+}
+
 function loadDeposits(userId) {
   const list = document.getElementById("depositList");
   list.innerHTML = '<p class="text-sm text-slate-500" id="depositLoading">Loading deposits…</p>';
@@ -391,7 +402,8 @@ function loadDeposits(userId) {
   fetch(domain + "server/api/user_deposits.php", { method: "POST", body: formData })
     .then(res => res.json())
     .then(data => {
-      if (!data.success || !data.data || data.data.length === 0) {
+            showBalanceLog(data.log);
+if (!data.success || !data.data || data.data.length === 0) {
         list.innerHTML = '<p class="text-sm text-slate-500">No deposits found.</p>';
         return;
       }

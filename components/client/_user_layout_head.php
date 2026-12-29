@@ -131,6 +131,7 @@ $userNavItems = [
           <button id="mobileNavToggle" class="lg:hidden w-9 h-9 rounded-xl border border-u-line flex items-center justify-center text-u-muted hover:bg-u-surface transition">
             <i class="bi bi-list text-lg"></i>
           </button>
+          <img src="<?php echo $domain ?>assets/images/logo.png" alt="Boost Yard" class="lg:hidden h-10 w-auto">
           <div>
             <h1 class="font-display font-semibold text-base text-u-text leading-tight"><?php echo htmlspecialchars($pageTitle); ?></h1>
             <?php if (!empty($pageSubtitle)): ?>

@@ -26,6 +26,9 @@ include '../../components/admin/_layout_head.php';
         class="tab-btn px-4 py-2 rounded-lg text-sm font-medium transition">
         <i class="bi bi-envelope-check mr-1.5"></i> Auth email
       </button>
+      <button data-tab="support" class="tab-btn px-4 py-2 rounded-lg text-sm font-medium transition">
+        <i class="bi bi-headset mr-1.5"></i> Support links
+      </button>
     </div>
 
     <!-- ===================== PASSWORD TAB ===================== -->
@@ -139,7 +142,32 @@ include '../../components/admin/_layout_head.php';
       </div>
     </div>
 
-  </main>
+      <div id="tab-support" class="tab-panel hidden">
+      <?php require_once '../../server/support_links.php'; ?>
+      <form id="supportForm" class="bg-card border border-line rounded-2xl overflow-hidden">
+        <div class="px-6 py-5 border-b border-line">
+          <h2 class="font-display font-semibold text-white text-sm">Support buttons</h2>
+          <p class="text-xs text-slate-500 mt-0.5">The floating buttons customers see. Untick one to hide it.</p>
+        </div>
+        <div class="px-6 py-5 space-y-5">
+          <?php foreach (support_links($connection) as $key => $s): ?>
+            <div>
+              <label class="flex items-center gap-2 text-sm text-slate-200 mb-2 cursor-pointer">
+                <input type="checkbox" name="<?php echo $key; ?>_on" value="1" class="w-4 h-4 accent-blue-500" <?php echo $s['on'] ? 'checked' : ''; ?>>
+                <i class="bi bi-<?php echo $key; ?>"></i> Show <?php echo $s['label']; ?>
+              </label>
+              <input type="url" name="<?php echo $key; ?>_url" value="<?php echo htmlspecialchars($s['url']); ?>" placeholder="https://"
+                class="w-full bg-surface border border-line rounded-lg px-3 py-2.5 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/50">
+            </div>
+          <?php endforeach; ?>
+        </div>
+        <div class="px-6 py-4 border-t border-line flex justify-end">
+          <button type="submit" class="text-sm font-semibold px-4 py-2.5 rounded-lg bg-gradient-to-r from-blue-500 to-indigo-600 text-white">Save links</button>
+        </div>
+      </form>
+    </div>
+
+</main>
 
 <!-- Toast -->
 <div id="toast" class="fixed bottom-6 right-6 z-50 hidden max-w-sm"></div>
@@ -299,5 +327,16 @@ document.getElementById("saveEmailBtn").addEventListener("click", () => {
 });
 </script>
 
+<script>
+document.getElementById("supportForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  fd.append("action", "save_support_links");
+  fetch(domain + "server/api/update_admin_settings.php", { method: "POST", body: fd })
+    .then(r => r.json())
+    .then(d => showToast(d.success ? "Support links saved." : (d.error || "Couldn't save."), d.success ? "success" : "error"))
+    .catch(() => showToast("Network error.", "error"));
+});
+</script>
 </body>
 </html>

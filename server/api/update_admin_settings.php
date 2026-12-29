@@ -93,4 +93,23 @@ if ($action === 'save_auth_email') {
     exit;
 }
 
+if ($action === 'save_support_links') {
+    require_once '../currency.php';
+    require_once '../support_links.php';
+    $save = [];
+    foreach (support_links($connection) as $key => $s) {
+        $url = trim($_POST[$key . '_url'] ?? '');
+        $on  = !empty($_POST[$key . '_on']);
+        if (($on && $url === '') || ($url !== '' && (!filter_var($url, FILTER_VALIDATE_URL) || stripos($url, 'https://') !== 0))) {
+            echo json_encode(['success' => false, 'error' => $s['label'] . ': enter a full link starting with https://']);
+            exit;
+        }
+        $save["support_{$key}_url"] = $url;
+        $save["support_{$key}_on"]  = $on ? '1' : '0';
+    }
+    fx_set($connection, $save);
+    echo json_encode(['success' => true]);
+    exit;
+}
+
 echo json_encode(['success' => false, 'error' => 'Unknown action.']);

@@ -40,7 +40,8 @@ include '../../components/client/_user_layout_head.php';
       <button onclick="closeModal()" class="text-u-muted hover:text-u-text"><i class="bi bi-x-lg"></i></button>
     </div>
     <div class="px-6 py-4 overflow-y-auto scrollbar-thin flex-1">
-      <div class="flex gap-2 mb-4">
+            <p id="mDesc" class="hidden text-sm text-u-muted mb-4 whitespace-pre-line"></p>
+<div class="flex gap-2 mb-4">
         <button id="tabPick" class="tab-btn flex-1 text-sm font-medium px-3 py-2 rounded-xl border">Choose specific</button>
         <button id="tabQty" class="tab-btn flex-1 text-sm font-medium px-3 py-2 rounded-xl border">Any, by quantity</button>
       </div>
@@ -97,6 +98,16 @@ function render() {
     grid.appendChild(el);
   });
 }
+// Every detail the supplier provides for one account, one per line.
+function detailRows(o) {
+  let pairs = String(o.public_data || '').split('|').map(t => t.trim()).filter(Boolean).map(t => {
+    const i = t.indexOf(':');
+    return i > 0 && !/^https?:/i.test(t) ? [t.slice(0, i), t.slice(i + 1).trim()] : ['', t];
+  });
+  if (!pairs.length) pairs = Object.entries(o.preview || {}).map(([k, v]) => [k.replace(/_/g, ' '), String(v)]);
+  return pairs.map(([k, v]) => `<p class="break-all text-u-text">${k ? `<span class="text-xs text-u-muted capitalize">${esc(k)}: </span>` : ''}${/^https?:\/\/\S+$/i.test(v)
+    ? `<a href="${esc(v).replace(/"/g, '&quot;')}" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:underline">${esc(v)}</a>` : esc(v)}</p>`).join('');
+}
 async function openModal(p) {
   current = p; picked.clear();
   document.getElementById('mIcon').innerHTML = platformIcon(p.platform, 40);
@@ -106,16 +117,16 @@ async function openModal(p) {
   let startMode = 'pick';
   try {
     const r = await mpApi('accounts.php?action=stock&product_id=' + p.id); unit = r.unit_usd;
+    const desc = document.getElementById('mDesc'); desc.textContent = r.description || ''; desc.classList.toggle('hidden', !r.description);
     const maxQty = Math.max(1, Math.min(10, r.available || 10));
     const q = document.getElementById('qty'); q.max = maxQty; if (+q.value > maxQty) q.value = maxQty;
     startMode = r.options.length ? 'pick' : 'qty';
     pane.innerHTML = r.options.length ? '' : `<p class="text-sm text-u-muted">${esc(r.note || 'No previews available for this product.')} Use “Any, by quantity”.</p>`;
+    if (!r.options.length && r.note) { const b = document.createElement('button'); b.id = 'retryStock'; b.className = 'text-sm font-semibold text-blue-600'; b.textContent = 'Try previews again'; b.onclick = () => openModal(p); pane.appendChild(b); }
     r.options.forEach(o => {
       const pv = o.preview || {}, row = document.createElement('label');
       row.className = 'flex items-start gap-3 p-3 border border-u-line rounded-xl cursor-pointer hover:bg-u-surface/60';
-      row.innerHTML = `<input type="checkbox" class="mt-1">
-        <div class="min-w-0 text-sm"><p class="text-u-text">${esc(pv.location || '')}${pv.year ? ' · ' + esc(pv.year) : ''}</p>
-        <p class="text-xs text-u-muted break-all">${esc(pv.profile_url || o.public_data)}</p></div>`;
+      row.innerHTML = `<input type="checkbox" class="mt-1"><div class="min-w-0 flex-1 text-sm">${detailRows(o)}</div>`;
       row.querySelector('input').onchange = e => { e.target.checked ? picked.add(o.id) : picked.delete(o.id); total(); };
       pane.appendChild(row);
     });

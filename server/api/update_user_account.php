@@ -30,10 +30,22 @@ if ($action === 'change_balance') {
         exit;
     }
 
-    $stmt = mysqli_prepare($connection, "UPDATE users SET balance = ? WHERE id = ?");
+        // Keep a record of every manual balance change.
+    mysqli_query($connection, "CREATE TABLE IF NOT EXISTS balance_log (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL, admin_id INT NOT NULL, old_balance VARCHAR(64), new_balance VARCHAR(64), created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, KEY (user_id))");
+    $q = mysqli_prepare($connection, "SELECT balance FROM users WHERE id = ?");
+    mysqli_stmt_bind_param($q, "i", $userId);
+    mysqli_stmt_execute($q);
+    $before = mysqli_fetch_row(mysqli_stmt_get_result($q))[0] ?? null;
+
+$stmt = mysqli_prepare($connection, "UPDATE users SET balance = ? WHERE id = ?");
     mysqli_stmt_bind_param($stmt, "di", $balance, $userId);
 
     if (mysqli_stmt_execute($stmt)) {
+        $adminId = (int) $_SESSION['admin_'];
+        $new = (string) $balance;
+        $log = mysqli_prepare($connection, "INSERT INTO balance_log (user_id, admin_id, old_balance, new_balance) VALUES (?, ?, ?, ?)");
+        mysqli_stmt_bind_param($log, "iiss", $userId, $adminId, $before, $new);
+        mysqli_stmt_execute($log);
         echo json_encode(['success' => true, 'balance' => $balance]);
     } else {
         echo json_encode(['success' => false, 'error' => 'Could not update balance.']);
